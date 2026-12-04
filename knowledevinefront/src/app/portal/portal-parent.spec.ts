@@ -25,6 +25,13 @@ describe('Parent daily feed', () => {
   async function render() { const f = TestBed.createComponent(PortalParent); f.detectChanges(); await f.whenStable(); f.detectChanges(); return f; }
   function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(r => resolve = r); return { promise, resolve }; }
 
+  it('shows a New marker on notes the parent has not seen, including corrections', async () => {
+    data.notes = [{ ...note, isNew: true }]; const f = await render();
+    expect(f.nativeElement.querySelector('.new-note').textContent).toContain('New');
+    expect(f.nativeElement.querySelector('.new-dot')).not.toBeNull();
+    data.notes = [{ ...note, isNew: false }]; await f.componentInstance.refresh(); f.detectChanges();
+    expect(f.nativeElement.querySelector('.new-note')).toBeNull();
+  });
   it('renders a read-only feed, author, full paragraphs and South African correction time', async () => {
     const f = await render();
     expect(f.nativeElement.textContent).toContain('Willow’s days at school');

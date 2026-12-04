@@ -30,7 +30,7 @@ public class PortalDatabaseTargetTests
     {
         using var db = new PortalDbContext(new DbContextOptionsBuilder<PortalDbContext>()
             .UseNpgsql("Host=127.0.0.1;Database=knowledgevine_local").Options);
-        Assert.Equal(new[] { "daily_updates", "parent_students", "role_claims", "roles", "students",
+        Assert.Equal(new[] { "daily_updates", "parent_feed_seen", "parent_students", "role_claims", "roles", "students",
             "user_claims", "user_logins", "user_roles", "user_tokens", "users" },
             db.Model.GetEntityTypes().Select(x => x.GetTableName()).Order().ToArray());
     }

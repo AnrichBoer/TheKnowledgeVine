@@ -639,3 +639,36 @@ BEGIN
     END IF;
 END $EF$;
 COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261204081026_ParentFeedSeen') THEN
+    CREATE TABLE parent_feed_seen (
+        parent_user_id uuid NOT NULL,
+        student_id uuid NOT NULL,
+        last_seen_at timestamp with time zone NOT NULL,
+        CONSTRAINT "PK_parent_feed_seen" PRIMARY KEY (parent_user_id, student_id),
+        CONSTRAINT "FK_parent_feed_seen_students_student_id" FOREIGN KEY (student_id) REFERENCES students (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_parent_feed_seen_users_parent_user_id" FOREIGN KEY (parent_user_id) REFERENCES users (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261204081026_ParentFeedSeen') THEN
+    CREATE INDEX "IX_parent_feed_seen_student_id" ON parent_feed_seen (student_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261204081026_ParentFeedSeen') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261204081026_ParentFeedSeen', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+

@@ -6,18 +6,29 @@ import { PortalAuth } from './portal-auth';
 export interface ParentChild { id: string; firstName: string; lastName: string; }
 export interface ParentWindow { year: number; serverTime: string; nextYearAt: string; }
 export interface ParentChildren extends ParentWindow { children: ParentChild[]; }
-export interface ParentNote { id: string; updateDate: string; noteText: string; authorName: string; editorName: string; sharedAt: string; updatedAt: string; isEdited: boolean; }
-export interface ParentFeed extends ParentWindow { child: ParentChild; notes: ParentNote[]; nextBefore: string | null; }
+export interface ParentNote { id: string; updateDate: string; noteText: string; authorName: string; editorName: string; sharedAt: string; updatedAt: string; isEdited: boolean; isNew?: boolean; }
+export interface ParentFeed extends ParentWindow { child: ParentChild; notes: ParentNote[]; nextBefore: string | null; seenBefore?: string | null; }
 
 @Injectable({ providedIn: 'root' })
 export class PortalParentApi {
   private readonly http = inject(HttpClient);
   private readonly auth = inject(PortalAuth);
   private readonly base = '/api/portal/parent/children';
+  private readonly seenBefore = new Map<string, string>();
   children() { return this.request(() => firstValueFrom(this.http.get<ParentChildren>(this.base))); }
   feed(child: string, before?: string) {
-    return this.request(() => firstValueFrom(this.http.get<ParentFeed>(`${this.base}/${child}/updates`,
-      { params: before ? new HttpParams().set('before', before) : undefined })));
+    let params = new HttpParams();
+    if (before) {
+      params = params.set('before', before);
+      const seen = this.seenBefore.get(child);
+      if (seen !== undefined) params = params.set('seenBefore', seen);
+    }
+    return this.request(async () => {
+      const data = await firstValueFrom(this.http.get<ParentFeed>(`${this.base}/${child}/updates`,
+        { params: before ? params : undefined }));
+      if (!before) this.seenBefore.set(child, data.seenBefore ?? '');
+      return data;
+    });
   }
   private async request<T>(action: () => Promise<T>): Promise<T> {
     try { return await action(); }

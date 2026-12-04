@@ -19,7 +19,7 @@ public sealed class PortalTeacherException(int status, string message) : Excepti
     public int Status { get; } = status;
 }
 
-public sealed class PortalTeacherService(PortalDbContext db, TimeProvider clock)
+public sealed class PortalTeacherService(PortalDbContext db, TimeProvider clock, IParentNoteShareQueue shares, ILogger<PortalTeacherService> logger)
 {
     private static readonly TimeZoneInfo SchoolZone = TimeZoneInfo.FindSystemTimeZoneById("Africa/Johannesburg");
     public DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), SchoolZone).DateTime);
@@ -79,7 +79,8 @@ public sealed class PortalTeacherService(PortalDbContext db, TimeProvider clock)
             if (student is null || !student.IsActive || student.TeacherUserId != teacher) throw Unavailable();
             var note = await db.DailyUpdates.SingleOrDefaultAsync(n => n.StudentId == studentId && n.UpdateDate == selected, ct);
             if (note?.Version != input.ExpectedVersion) throw Conflict();
-            var shared = input.Share.Value || note?.Status == DailyUpdateStatuses.Shared;
+            var previouslyShared = note?.Status == DailyUpdateStatuses.Shared;
+            var shared = input.Share.Value || previouslyShared;
             if (shared && string.IsNullOrWhiteSpace(input.NoteText))
                 throw new PortalTeacherException(400, "Write a note before sharing it with parents.");
             if (note is null)
@@ -95,6 +96,14 @@ public sealed class PortalTeacherService(PortalDbContext db, TimeProvider clock)
             await db.SaveChangesAsync(ct);
             var result = await EditorAsync(teacher, studentId, selected, ct);
             await tx.CommitAsync(ct);
+            if (ParentNoteShareRules.IsFirstShare(previouslyShared, shared))
+            {
+                try { shares.Enqueue(new(student.Id, student.FirstName, selected)); }
+                catch (Exception error)
+                {
+                    logger.LogWarning("Parent note mail failed ({ErrorType})", error.GetType().Name);
+                }
+            }
             return result;
         }
         catch (DbUpdateConcurrencyException) { throw Conflict(); }

@@ -26,6 +26,9 @@ public static class PortalDataServices
         services.AddScoped<PortalAdminService>();
         services.AddScoped<PortalTeacherService>();
         services.AddScoped<PortalParentService>();
+        services.AddScoped<ParentNoteNotifications>();
+        services.AddSingleton<ParentNoteShareQueue>();
+        services.AddHostedService<ParentNoteShareWorker>();
         services.AddScoped<PortalAccountLinks>();
         services.AddScoped<PortalMailTemplates>();
         services.AddScoped<PortalAccountPreviewMail>();
