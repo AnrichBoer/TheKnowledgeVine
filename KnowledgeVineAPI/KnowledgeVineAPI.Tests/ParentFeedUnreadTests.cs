@@ -1,3 +1,4 @@
+using System.Text.Json;
 using KnowledgeVineAPI.Data;
 using KnowledgeVineAPI.Models.Portal;
 using KnowledgeVineAPI.Services.Portal;
@@ -9,6 +10,7 @@ namespace KnowledgeVineAPI.Tests;
 public class ParentFeedUnreadTests
 {
     private static readonly DateTimeOffset At = new(2026, 10, 15, 8, 0, 0, TimeSpan.Zero);
+    private static readonly JsonSerializerOptions SnapshotJson = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
     [Fact]
     public async Task NotesSharedOrCorrectedAfterLastSeenAreNewUntilThatChildFeedIsOpened()
@@ -17,11 +19,11 @@ public class ParentFeedUnreadTests
         var clock = new Clock(At);
         var feed = new PortalParentService(db.Context, clock);
         var secret = "A corrected discovery stays in the portal.";
-        var shared = db.Note(db.Child, new DateOnly(2026, 10, 14), At.UtcDateTime, At.UtcDateTime, "Already shared.");
-        var corrected = db.Note(db.Child, new DateOnly(2026, 10, 15), At.UtcDateTime.AddHours(-2), At.UtcDateTime, secret);
-        db.Note(db.Child, new DateOnly(2025, 12, 31), At.UtcDateTime, At.UtcDateTime, "Last year.");
-        db.Note(db.Child, new DateOnly(2026, 10, 13), null, At.UtcDateTime, "Still a draft.", shared: false);
-        db.Note(db.Sibling, new DateOnly(2026, 10, 15), At.UtcDateTime, At.UtcDateTime, "Sibling day.");
+        var shared = db.Release(db.Child, new DateOnly(2026, 10, 14), At.UtcDateTime, At.UtcDateTime, "Already shared.");
+        var corrected = db.Release(db.Child, new DateOnly(2026, 10, 15), At.UtcDateTime.AddHours(-2), At.UtcDateTime, secret);
+        db.Release(db.Child, new DateOnly(2025, 12, 31), At.UtcDateTime, At.UtcDateTime, "Last year.");
+        db.Draft(db.Child, new DateOnly(2026, 10, 13), At.UtcDateTime, "Still a draft.");
+        db.Release(db.Sibling, new DateOnly(2026, 10, 15), At.UtcDateTime, At.UtcDateTime, "Sibling day.");
         await db.Context.SaveChangesAsync();
 
         var first = await feed.FeedAsync(db.Parent.Id, db.Child.Id, null, 20, null, CancellationToken.None);
@@ -34,8 +36,8 @@ public class ParentFeedUnreadTests
         Assert.All(again.Notes, note => Assert.False(note.IsNew));
         Assert.Equal(At, again.SeenBefore);
 
-        corrected.UpdatedAt = At.UtcDateTime.AddHours(1);
-        var fresh = db.Note(db.Child, new DateOnly(2026, 10, 16), At.UtcDateTime.AddMinutes(30), At.UtcDateTime.AddMinutes(30), "A later share.");
+        db.Correct(corrected, At.UtcDateTime.AddHours(1));
+        var fresh = db.Release(db.Child, new DateOnly(2026, 10, 16), At.UtcDateTime.AddMinutes(30), At.UtcDateTime.AddMinutes(30), "A later share.");
         await db.Context.SaveChangesAsync();
         clock.Now = At.AddHours(1);
         var after = await feed.FeedAsync(db.Parent.Id, db.Child.Id, null, 20, null, CancellationToken.None);
@@ -65,7 +67,7 @@ public class ParentFeedUnreadTests
         var clock = new Clock(At);
         var feed = new PortalParentService(db.Context, clock);
         foreach (var day in new[] { 1, 2, 3 })
-            db.Note(db.Child, new DateOnly(2026, 1, day), At.UtcDateTime, At.UtcDateTime, "Day " + day);
+            db.Release(db.Child, new DateOnly(2026, 1, day), At.UtcDateTime, At.UtcDateTime, "Day " + day);
         await db.Context.SaveChangesAsync();
 
         var first = await feed.FeedAsync(db.Parent.Id, db.Child.Id, null, 2, null, CancellationToken.None);
@@ -106,8 +108,8 @@ public class ParentFeedUnreadTests
             var teacher = Person("Teacher");
             var parent = Person("Parent");
             var other = Person("Other");
-            var child = new Student { FirstName = "Willow", LastName = "Fictional", TeacherUserId = teacher.Id };
-            var sibling = new Student { FirstName = "Oliver", LastName = "Fictional", TeacherUserId = teacher.Id };
+            var child = new Student { FirstName = "Willow", LastName = "Fictional" };
+            var sibling = new Student { FirstName = "Oliver", LastName = "Fictional" };
             db.AddRange(teacher, parent, other, child, sibling);
             db.UserRoles.AddRange(new IdentityUserRole<Guid> { UserId = parent.Id, RoleId = PortalRoles.ParentId },
                 new IdentityUserRole<Guid> { UserId = other.Id, RoleId = PortalRoles.ParentId });
@@ -118,17 +120,42 @@ public class ParentFeedUnreadTests
 
         public ValueTask DisposeAsync() => Context.DisposeAsync();
 
-        public DailyUpdate Note(Student child, DateOnly date, DateTime? sharedAt, DateTime updatedAt, string text, bool shared = true)
+        public DailyUpdate Release(Student child, DateOnly date, DateTime sharedAt, DateTime updatedAt, string text)
         {
             var note = new DailyUpdate
             {
-                StudentId = child.Id, UpdateDate = date, NoteText = text, Status = shared ? DailyUpdateStatuses.Shared : DailyUpdateStatuses.Draft,
-                CreatedByUserId = Teacher.Id, UpdatedByUserId = Teacher.Id, SharedAt = sharedAt, CreatedAt = updatedAt,
-                UpdatedAt = updatedAt, Version = 1
+                StudentId = child.Id, UpdateDate = date, NoteText = text, Status = DailyUpdateStatuses.Shared,
+                CreatedByUserId = Teacher.Id, UpdatedByUserId = Teacher.Id, SharedAt = sharedAt, ReleaseAt = sharedAt,
+                CreatedAt = updatedAt, UpdatedAt = updatedAt, Version = 1, PublicationEpoch = 1
             };
             Context.DailyUpdates.Add(note);
+            Context.DailyUpdateRevisions.Add(Revision(note, sharedAt));
             return note;
         }
+
+        public void Draft(Student child, DateOnly date, DateTime updatedAt, string text) =>
+            Context.DailyUpdates.Add(new DailyUpdate
+            {
+                StudentId = child.Id, UpdateDate = date, NoteText = text, Status = DailyUpdateStatuses.Draft,
+                CreatedByUserId = Teacher.Id, UpdatedByUserId = Teacher.Id, CreatedAt = updatedAt, UpdatedAt = updatedAt, Version = 1
+            });
+
+        public void Correct(DailyUpdate note, DateTime updatedAt)
+        {
+            note.UpdatedAt = updatedAt;
+            var revision = Context.DailyUpdateRevisions.Local.Single(r => r.DailyUpdateId == note.Id);
+            var snapshot = JsonSerializer.Deserialize<DailyUpdate>(revision.ContentJson, SnapshotJson)!;
+            snapshot.UpdatedAt = updatedAt;
+            revision.ContentJson = JsonSerializer.Serialize(snapshot, SnapshotJson);
+        }
+
+        private DailyUpdateRevision Revision(DailyUpdate note, DateTime sharedAt) => new()
+        {
+            Id = Guid.NewGuid(), DailyUpdateId = note.Id, SourceVersion = 1, PublicationEpoch = 1,
+            ContentJson = JsonSerializer.Serialize(note, SnapshotJson), SubmittedByUserId = Teacher.Id,
+            SubmittedAt = sharedAt, EarliestReleaseAt = sharedAt, Decision = "approved", ReviewedByUserId = Teacher.Id,
+            ReviewedAt = sharedAt, ReleaseAt = sharedAt, Feedback = "", Version = 1
+        };
 
         private static PortalUser Person(string name)
         {

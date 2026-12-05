@@ -23,6 +23,7 @@ public sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
     public DbSet<PortalNotificationDelivery> NotificationDeliveries => Set<PortalNotificationDelivery>();
     public DbSet<StudentTeacher> StudentTeachers => Set<StudentTeacher>();
     public DbSet<DailyUpdateRevision> DailyUpdateRevisions => Set<DailyUpdateRevision>();
+    public DbSet<ParentFeedSeen> ParentFeedSeen => Set<ParentFeedSeen>();
     public DbSet<WeeklyReminder> WeeklyReminders => Set<WeeklyReminder>();
     public DbSet<ParentMessage> ParentMessages => Set<ParentMessage>();
     public DbSet<PortalAgreement> PortalAgreements => Set<PortalAgreement>();
@@ -169,19 +170,6 @@ public sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
             b.HasIndex(x => x.StudentId);
             b.Property(x => x.LastSeenAt).IsRequired();
         });
-        // The in-memory provider has no note triggers. Keep client timestamps so feed tests can
-        // store share and correction times. Relational saves still let PostgreSQL generate them.
-        if (Database.ProviderName == "Microsoft.EntityFrameworkCore.InMemory")
-        {
-            foreach (var name in new[] { nameof(DailyUpdate.CreatedAt), nameof(DailyUpdate.UpdatedAt), nameof(DailyUpdate.SharedAt), nameof(DailyUpdate.Version) })
-            {
-                var property = builder.Entity<DailyUpdate>().Property(name).Metadata;
-                property.SetBeforeSaveBehavior(PropertySaveBehavior.Save);
-                property.SetAfterSaveBehavior(PropertySaveBehavior.Save);
-                property.ValueGenerated = ValueGenerated.Never;
-            }
-        }
-
         builder.Entity<DailyUpdateRevision>(b =>
         {
             b.ToTable("daily_update_revisions", t => {
@@ -201,6 +189,29 @@ public sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
             var version=b.Property(x=>x.Version).HasDefaultValue(1).IsConcurrencyToken().ValueGeneratedOnAddOrUpdate();
             version.Metadata.SetBeforeSaveBehavior(PropertySaveBehavior.Ignore); version.Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
         });
+        // The in-memory provider has no note triggers. Keep client timestamps so feed tests can
+        // store share and correction times. Relational saves still let PostgreSQL generate them.
+        if (Database.ProviderName == "Microsoft.EntityFrameworkCore.InMemory")
+        {
+            foreach (var property in new[]
+            {
+                builder.Entity<DailyUpdate>().Property(nameof(DailyUpdate.CreatedAt)).Metadata,
+                builder.Entity<DailyUpdate>().Property(nameof(DailyUpdate.UpdatedAt)).Metadata,
+                builder.Entity<DailyUpdate>().Property(nameof(DailyUpdate.SharedAt)).Metadata,
+                builder.Entity<DailyUpdate>().Property(nameof(DailyUpdate.ReleaseAt)).Metadata,
+                builder.Entity<DailyUpdate>().Property(nameof(DailyUpdate.Version)).Metadata,
+                builder.Entity<DailyUpdateRevision>().Property(nameof(DailyUpdateRevision.SubmittedAt)).Metadata,
+                builder.Entity<DailyUpdateRevision>().Property(nameof(DailyUpdateRevision.EarliestReleaseAt)).Metadata,
+                builder.Entity<DailyUpdateRevision>().Property(nameof(DailyUpdateRevision.ReviewedAt)).Metadata,
+                builder.Entity<DailyUpdateRevision>().Property(nameof(DailyUpdateRevision.ReleaseAt)).Metadata,
+                builder.Entity<DailyUpdateRevision>().Property(nameof(DailyUpdateRevision.Version)).Metadata
+            })
+            {
+                property.SetBeforeSaveBehavior(PropertySaveBehavior.Save);
+                property.SetAfterSaveBehavior(PropertySaveBehavior.Save);
+                property.ValueGenerated = ValueGenerated.Never;
+            }
+        }
 
         builder.Entity<WeeklyReminder>(b =>
         {

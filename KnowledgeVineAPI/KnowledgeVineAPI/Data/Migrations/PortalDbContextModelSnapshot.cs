@@ -361,6 +361,27 @@ namespace KnowledgeVineAPI.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.ParentFeedSeen", b =>
+                {
+                    b.Property<Guid>("ParentUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_user_id");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.Property<DateTime>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_seen_at");
+
+                    b.HasKey("ParentUserId", "StudentId");
+
+                    b.HasIndex("StudentId");
+
+                    b.ToTable("parent_feed_seen", (string)null);
+                });
+
             modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.ParentMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1727,6 +1748,21 @@ namespace KnowledgeVineAPI.Data.Migrations
                     b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
                         .WithMany()
                         .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.ParentFeedSeen", b =>
+                {
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("ParentUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

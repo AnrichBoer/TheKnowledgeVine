@@ -18,7 +18,8 @@ public sealed record SaveWorkingCopyRequest([Required] DateOnly? UpdateDate,
 public sealed record WorkingCopyAction([Required] DateOnly? UpdateDate, [Required] Guid? RequestId,
     [Required,Range(1,int.MaxValue)] int? ExpectedDraftVersion, [Range(1,int.MaxValue)] int? ExpectedNoteVersion);
 
-public sealed class PortalWorkingCopyService(PortalDbContext db, PortalTeacherService teacher, TimeProvider clock)
+public sealed class PortalWorkingCopyService(PortalDbContext db, PortalTeacherService teacher, TimeProvider clock,
+    IParentNoteShareQueue shares, ILogger<PortalWorkingCopyService> logger)
 {
     private static PortalTeacherException Conflict() => new(409,"This draft or submission changed. Compare the latest saved update before continuing.");
     private static PortalTeacherException Missing() => new(404,"This student is no longer available to your account. Your update was not saved.");
@@ -81,12 +82,24 @@ public sealed class PortalWorkingCopyService(PortalDbContext db, PortalTeacherSe
             row.State=submit?"submitted":"discarded";row.NoteText="";row.CareJson="{}";row.UpdatedByUserId=actor;
             row.LastRequestId=input.RequestId.Value;row.LastRequestHash=hash;
             await db.SaveChangesAsync(ct);
+            var previouslyShared = false;
             if(submit) {
+                previouslyShared = note?.Status == DailyUpdateStatuses.Shared || note?.SharedAt != null;
                 if(note==null){note=new(){StudentId=child,UpdateDate=date,CreatedByUserId=actor};db.DailyUpdates.Add(note);}
                 note.NoteText=text;care.CopyTo(note);note.Status=DailyUpdateStatuses.Shared;note.UpdatedByUserId=actor;
                 await db.SaveChangesAsync(ct);row.SubmittedNoteVersion=note.Version;await db.SaveChangesAsync(ct);
             }
-            var result=await teacher.EditorAsync(actor,child,date,ct);await tx.CommitAsync(ct);return result;
+            var result=await teacher.EditorAsync(actor,child,date,ct);await tx.CommitAsync(ct);
+            if(submit && ParentNoteShareRules.IsFirstShare(previouslyShared, true))
+            {
+                try
+                {
+                    var name=await db.Students.AsNoTracking().Where(s=>s.Id==child).Select(s=>s.FirstName).SingleAsync(CancellationToken.None);
+                    shares.Enqueue(new(child, name, date));
+                }
+                catch(Exception error) { logger.LogWarning("Parent note mail failed ({ErrorType})", error.GetType().Name); }
+            }
+            return result;
         }catch(DbUpdateConcurrencyException){throw Conflict();}
         catch(DbUpdateException e) when(e.InnerException is PostgresException {SqlState:"40001" or "23505"}){throw Conflict();}
         catch(DbUpdateException e) when(e.InnerException is PostgresException {SqlState:"42501"}){throw Missing();}

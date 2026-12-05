@@ -109,6 +109,7 @@ public sealed class PortalTeacherService(PortalDbContext db, TimeProvider clock,
             if(await db.WorkingCopies.AnyAsync(w=>w.StudentId==studentId&&w.UpdateDate==selected&&w.State=="active",ct)
                 || (input.Share==false && note?.SharedAt!=null))
                 throw new PortalTeacherException(409,"A safe working draft is required. Update the app and compare the latest draft before saving.");
+            var previouslyShared = note?.Status == DailyUpdateStatuses.Shared || note?.SharedAt != null;
             var shared = input.Share.Value;
             // An older text-only client must not erase observations saved by a newer screen.
             var care = input.Care ?? (note == null ? new DailyCareDetails() : DailyCareDetails.From(note));

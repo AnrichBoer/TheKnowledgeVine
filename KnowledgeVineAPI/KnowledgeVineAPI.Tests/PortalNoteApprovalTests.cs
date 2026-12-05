@@ -40,7 +40,7 @@ public class PortalNoteApprovalTests
     private static ReviewNoteRequest Input(AdminNoteReview d,string decision="approved",string feedback="")=>new(d.Submission!.Id,d.NoteVersion,d.Submission.Version,decision,feedback);
     private static async Task<ParentFeed> Parent(AuthFixture t,Guid student){
         // Also use the service directly so a failed query reports its actual diagnostic.
-        await using var scope=t.Factory.Services.CreateAsyncScope();return await scope.ServiceProvider.GetRequiredService<PortalParentService>().FeedAsync(t.Parent.Id,student,null,20,default);
+        await using var scope=t.Factory.Services.CreateAsyncScope();return await scope.ServiceProvider.GetRequiredService<PortalParentService>().FeedAsync(t.Parent.Id,student,null,20,null,default);
     }
     private static async Task<long> SqlCount(AuthFixture t,Guid student){await using var scope=t.Factory.Services.CreateAsyncScope();var db=scope.ServiceProvider.GetRequiredService<PortalDbContext>();await using var cmd=new NpgsqlCommand("SELECT count(*) FROM pg_temp.portal_parent_updates(@parent,@child)",(NpgsqlConnection)db.Database.GetDbConnection());cmd.Parameters.AddWithValue("parent",t.Parent.Id);cmd.Parameters.AddWithValue("child",student);return (long)(await cmd.ExecuteScalarAsync())!;}
     [PortalBootstrapFact] public async Task UnapprovedContentIsHiddenAfter1600InFeedDirectRouteAndSql(){

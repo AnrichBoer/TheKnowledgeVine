@@ -8,9 +8,9 @@ public sealed record ParentChild(Guid Id, string FirstName, string LastName);
 public sealed record ParentChildren(int Year, DateTimeOffset ServerTime, DateTimeOffset NextYearAt, ParentChild[] Children,
     DateTimeOffset NextReleaseAt);
 public sealed record ParentNote(Guid Id, DateOnly UpdateDate, string NoteText, string AuthorName,
-    string EditorName, DateTime SharedAt, DateTime UpdatedAt, bool IsEdited, DailyCareDetails? Care = null);
+    string EditorName, DateTime SharedAt, DateTime UpdatedAt, bool IsEdited, DailyCareDetails? Care = null, bool IsNew = false);
 public sealed record ParentFeed(int Year, DateTimeOffset ServerTime, DateTimeOffset NextYearAt,
-    ParentChild Child, ParentNote[] Notes, DateOnly? NextBefore, DateTimeOffset NextReleaseAt);
+    ParentChild Child, ParentNote[] Notes, DateOnly? NextBefore, DateTimeOffset NextReleaseAt, DateTimeOffset? SeenBefore = null);
 public sealed class PortalParentException(int status, string message) : Exception(message)
 {
     public int Status { get; } = status;
@@ -89,21 +89,53 @@ public sealed class PortalParentService(PortalDbContext db, TimeProvider clock)
             throw new PortalParentException(400, "Choose a valid page of this year's updates.");
         var child = await Children(parent).Where(s => s.Id == childId)
             .Select(s => new ParentChild(s.Id, s.FirstName, s.LastName)).SingleOrDefaultAsync(ct) ?? throw Unavailable();
+        var stored = await LastSeenAsync(parent, childId, ct);
+        var threshold = stored;
+        if (before.HasValue && seenBefore is not null)
+            threshold = seenBefore.Length == 0 ? null : ParseSeen(seenBefore);
         var query = Notes(parent, childId, window.Year, window.Now.UtcDateTime);
         if (before.HasValue) query = query.Where(r=>db.DailyUpdates.Any(n=>n.Id==r.DailyUpdateId && n.UpdateDate<before.Value));
         // There is one note per child/date, so the school date is a stable page cursor.
         var raw=await ReadNotes(query,limit+1).ToArrayAsync(ct);
-        var page=raw.Select(ParentView).ToArray();
+        var page=raw.Select(item => WithNew(ParentView(item), threshold)).ToArray();
+        if (!before.HasValue) await MarkSeenAsync(parent, childId, window.Now.UtcDateTime, ct);
         return new(window.Year, window.Now, window.NextYear, child, page.Take(limit).ToArray(),
-            page.Length > limit ? page[limit - 1].UpdateDate : null, PortalSchoolTime.NextRelease(window.Now));
+            page.Length > limit ? page[limit - 1].UpdateDate : null, PortalSchoolTime.NextRelease(window.Now), ToOffset(threshold));
     }
 
     public async Task<ParentNote> NoteAsync(Guid parent, Guid child, Guid note, CancellationToken ct)
     {
         var window = Window();
         var found=await ReadNotes(Notes(parent,child,window.Year,window.Now.UtcDateTime).Where(r=>r.DailyUpdateId==note)).SingleOrDefaultAsync(ct) ?? throw Unavailable();
-        return ParentView(found);
+        return WithNew(ParentView(found), await LastSeenAsync(parent, child, ct));
     }
+
+    private async Task<DateTime?> LastSeenAsync(Guid parent, Guid child, CancellationToken ct) =>
+        await db.ParentFeedSeen.AsNoTracking().Where(x => x.ParentUserId == parent && x.StudentId == child)
+            .Select(x => (DateTime?)x.LastSeenAt).SingleOrDefaultAsync(ct);
+
+    private async Task MarkSeenAsync(Guid parent, Guid child, DateTime seenAt, CancellationToken ct)
+    {
+        var row = await db.ParentFeedSeen.SingleOrDefaultAsync(x => x.ParentUserId == parent && x.StudentId == child, ct);
+        if (row is null) db.ParentFeedSeen.Add(new() { ParentUserId = parent, StudentId = child, LastSeenAt = DateTime.SpecifyKind(seenAt, DateTimeKind.Utc) });
+        else row.LastSeenAt = DateTime.SpecifyKind(seenAt, DateTimeKind.Utc);
+        await db.SaveChangesAsync(ct);
+    }
+
+    private static ParentNote WithNew(ParentNote note, DateTime? seen) =>
+        note with { IsNew = seen == null || note.SharedAt > seen || note.UpdatedAt > seen };
+
+    private static DateTime ParseSeen(string value)
+    {
+        if (!DateTime.TryParse(value, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.RoundtripKind, out var parsed))
+            throw new PortalParentException(400, "Choose a valid page of this year's updates.");
+        return parsed.Kind == DateTimeKind.Unspecified
+            ? DateTime.SpecifyKind(parsed, DateTimeKind.Utc) : parsed.ToUniversalTime();
+    }
+
+    private static DateTimeOffset? ToOffset(DateTime? value) => value is null ? null
+        : new DateTimeOffset(DateTime.SpecifyKind(value.Value, DateTimeKind.Utc));
 
     private static PortalParentException Unavailable() => new(404, "This update or child is no longer available to your account. Refresh your children's list or contact the school.");
 }

@@ -109,9 +109,9 @@ public class ParentNoteShareTests
             var inactive = Person("Inactive", active: false);
             var pending = Person("Pending", ready: false);
             var other = Person("Other");
-            var child = new Student { FirstName = "Willow", LastName = "Fictional", TeacherUserId = teacher.Id };
-            var elsewhere = new Student { FirstName = "Oliver", LastName = "Fictional", TeacherUserId = teacher.Id, IsActive = false };
-            var otherChild = new Student { FirstName = "Nora", LastName = "Fictional", TeacherUserId = teacher.Id };
+            var child = new Student { FirstName = "Willow", LastName = "Fictional" };
+            var elsewhere = new Student { FirstName = "Oliver", LastName = "Fictional", IsActive = false };
+            var otherChild = new Student { FirstName = "Nora", LastName = "Fictional" };
             db.AddRange(teacher, parent, second, inactive, pending, other, child, elsewhere, otherChild);
             db.UserRoles.AddRange(
                 Role(teacher, PortalRoles.TeacherId), Role(parent, PortalRoles.ParentId), Role(second, PortalRoles.ParentId),
