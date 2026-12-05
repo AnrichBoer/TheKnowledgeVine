@@ -1,8 +1,14 @@
+<!-- Current feature update: 19 October 2026 -->
+
 # Knowledge Vine portal: local development
 
-Portal steps 1–7 verified locally through 15 October 2026 with PostgreSQL 18.6 and .NET 10. Steps 1–7 are also deployed and verified on the separately configured testing VM after explicit user authorization. Step 8's local checks and guide draft are complete; physical-device HTTPS checks and final guide publication remain pending. Its PWA navigation fix is local only. See [step-8 results](portal-step-8-testing.md).
+Portal steps 1–7 verified locally through 15 October 2026 with PostgreSQL 18.6 and .NET 10. Steps 1–7 are also deployed and verified on the separately configured testing VM after explicit user authorization. Step 8's local checks and guide draft are complete; physical-device HTTPS checks and final guide publication remain pending. Its PWA navigation fix is deployed; the four 19 October improvements are verified locally and on the explicitly authorized testing VM, with separate production authorization still required. See [step-8 results](portal-step-8-testing.md).
 
 The local database is **knowledgevine_local**, on **127.0.0.1:5432**. The setup connects only to the `postgres` maintenance database and this dedicated database. It never connects to `GOTR_Live`. The PostgreSQL administrator username on this machine is `postgres`.
+
+The four 19 October improvements add independent password eye controls, multiple teachers sharing one student/date note, enforced 16:00 SAST parent release and an admin daily-note overview. The fourth migration is `20261019080654_SharedTeachersAndDailyRelease`. Previous assignments and already-shared notes retain their visibility and original metadata. See [the feature/testing guide](portal-four-improvements-testing.md).
+
+**19 October daily communication extension:** The supplied paper checklist plus optional Teacher’s notes is implemented locally only, through migration `20261019085712_DailyCommunicationDetails` (local count five; VM remains at four). Teacher/parent previews run on `localhost:4200` with clearly fictional Jamie/Avery Preview data retained for visual review. See [the fields, rules and review instructions](portal-daily-communication.md). No VM/Erebor/GOTR connection or deployment was performed for this extension.
 
 ## Private settings when cloning
 
@@ -17,20 +23,22 @@ The template has an empty SMTP password. Supply real credentials privately throu
 ## What exists
 
 - Identity accounts: `users`, `roles`, `user_roles`, `user_claims`, `role_claims`, `user_logins`, `user_tokens`.
-- School data: `students`, `parent_students`, `daily_updates`.
+- School data: `students`, `student_teachers`, `parent_students`, `daily_updates`.
 - EF migration tracking: `__EFMigrationsHistory`.
 - Seeded application roles: Admin, Teacher and Parent. The original admin account exists; there are no students.
-- Thirteen PostgreSQL functions and five triggers enforce and support the agreed workflows.
+- Sixteen PostgreSQL functions and six triggers enforce and support the agreed workflows.
 - Shared login/setup/reset screens, protected role entry and authenticated API sessions.
 - Admin Accounts/Students screens, teacher/parent creation, resends, readiness-gated assignments, parent links, deactivation/reactivation and enrollment controls. See [step-4 testing](portal-step-4-testing.md).
 - Teacher draft/share/correction screens and read-only parent daily feeds. See [teacher testing](portal-step-5-testing.md) and [parent testing](portal-step-6-testing.md).
 
-The exact columns, keys, indexes and checks are recorded in [the initial migration](../KnowledgeVineAPI/KnowledgeVineAPI/Data/Migrations/20261014131006_InitialPortalSchema.cs). [The exported schema SQL](../KnowledgeVineAPI/KnowledgeVineAPI/Data/Migrations/portal-schema.sql) includes all three migrations and seeded roles. The planning document remains [the implementation plan](portal-implementation-plan.md).
+The exact columns, keys, indexes and checks are recorded in [the initial migration](../KnowledgeVineAPI/KnowledgeVineAPI/Data/Migrations/20261014131006_InitialPortalSchema.cs). [The exported schema SQL](../KnowledgeVineAPI/KnowledgeVineAPI/Data/Migrations/portal-schema.sql) includes all five migrations and seeded roles. The planning document remains [the implementation plan](portal-implementation-plan.md).
 
 | Functions | Purpose |
 | --- | --- |
 | `portal_user_has_role`, `portal_user_is_ready`, `portal_teacher_is_ready` | Active-role and completed-account-setup checks. |
-| `portal_assign_teacher` | Admin assignment; the teacher must have an active Teacher role, confirmed email and a password hash. Passing a null teacher unassigns the student. |
+| `portal_assign_teachers` | Admin replaces a student's teacher set; every teacher must be active and setup-complete. `portal_assign_teacher` remains a single-assignment compatibility wrapper. |
+| `portal_note_release_at` | First parent availability at 16:00 SAST on submission day, or immediately after 16:00. |
+| `portal_stamp_teacher_links` | Assignment changes update the student's concurrency timestamp. |
 | `portal_link_parent`, `portal_unlink_parent` | Admin-managed child access; parent links can be prepared before password setup. |
 | `portal_save_daily_update` | Save/share one note per child/date; require the current version for changes and preserve first-share/original-author metadata. |
 | `portal_parent_updates` | Current South African calendar year's shared notes for a ready parent's linked enrolled children, newest first, with child filtering and bounded pagination. |
@@ -39,11 +47,13 @@ The exact columns, keys, indexes and checks are recorded in [the initial migrati
 
 All functions run with the calling database role's privileges. The runtime login is an application service account with CRUD permissions; it is **not** an end-user security boundary. Actor IDs come from the authenticated server session; each API operation enforces its role/student permissions. Never accept an arbitrary teacher, parent or admin actor ID from a browser request.
 
-Private drafts are excluded from the parent-feed function. Shared notes require nonblank text; drafts can be blank. The writing target is about three normal paragraphs, with the existing working limit of 2,000 PostgreSQL characters. Shared notes stay shared after corrections. Student/date/original-author fields cannot be changed on an existing note. Referenced students and accounts cannot be deleted accidentally through cascading school-data relationships.
+Private drafts and submissions awaiting `release_at` are excluded from the parent-feed function and every parent API read. Shared notes require nonblank text; drafts can be blank. The writing target is about three normal paragraphs, with the existing working limit of 2,000 PostgreSQL characters. Shared notes stay shared after corrections. Student/date/original-author fields cannot be changed on an existing note. Referenced students and accounts cannot be deleted accidentally through cascading school-data relationships.
 
 The user has since confirmed full retention of dated notes, parent access limited to the current South African calendar year, and immediate loss of a child's parent access when that child leaves. Step 6 applies `20261015065839_ParentFeedAccess` locally, replacing the parent-feed function with year/enrollment filters. Parent APIs apply the same rules to all feed/direct-note reads. Older notes remain stored. Released migration resources are unchanged; the separately authorized VM deployment also applied this migration. Authentication now enforces the confirmed 30-minute inactivity timeout without remembered login, and initial setup links expire after 24 hours.
 
 ## Credentials and keys
+
+Parent/student name corrections were added locally on 1 November 2026. Accounts → Manage parent → Edit details and Students → Edit student → Edit details provide separate name-only saves. Additive migration `20261101075038_AdminNameCorrections` stores append-only correction history. The current local schema has 11 migrations and 21 public tables including EF history; earlier step counts above describe their original implementation stages. See [name-correction testing](portal-name-corrections-testing.md).
 
 | Login | Local purpose |
 | --- | --- |
@@ -180,3 +190,10 @@ Step 6 was subsequently deployed/tested after explicit authorization. Its guarde
 ## PWA development and verification
 
 Step 7 is deployed after explicit authorization. The worker is disabled during `ng serve`; build the production app for caching/update checks. `CHROME_BIN=/usr/bin/google-chrome npm run test:pwa` (after `npm run build`, from the frontend folder) now runs five real-worker checks on a loopback fake server with a disposable browser, without the database or SMTP. All 103 frontend unit tests also pass. Step 8 fixed a scope-relative navigation pattern and added a fresh-navigation/server-failure regression check with an outside-scope control. Private APIs still bypass the worker, changes are never queued and private responses are not cached. This new fix is local only. See [step-8 results and the guide draft](portal-step-8-testing.md); [step 7](portal-step-7-testing.md) records the earlier VM deployment.
+
+
+## Autosave, Today and alert preview — 1 November 2026
+
+The dedicated local schema now has 13 migrations, 26 public tables including EF history, 30 functions and 18 triggers. Export with `python3 scripts/export_portal_schema.py`; run PostgreSQL-backed tests with `python3 scripts/test_portal_database.py` so integration checks are not skipped. New working-copy and notification tables prohibit runtime DELETE; profile-change evidence remains append-only.
+
+`python3 scripts/configure_portal_alert_preview.py` configures only the dedicated laptop database environment, generates/preserves owner-only development VAPID keys, and enables fake queue delivery with real sending disabled. It never copies VM/production secrets. Notifications default Off without explicit configuration; generation, worker and sending are separate switches. See [the complete testing, settings and recovery guide](portal-next-improvements-testing-20261101.md).

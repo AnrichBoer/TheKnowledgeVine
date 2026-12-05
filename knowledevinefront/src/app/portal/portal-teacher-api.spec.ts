@@ -1,6 +1,6 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { PortalAuth } from './portal-auth';
 import { PortalTeacherApi } from './portal-teacher-api';
@@ -10,7 +10,7 @@ describe('Teacher API and memory boundary', () => {
   let api: PortalTeacherApi; let http: HttpTestingController; let auth: jasmine.SpyObj<PortalAuth>;
   beforeEach(() => {
     auth = jasmine.createSpyObj('PortalAuth', ['prepareMutation', 'requireSignIn']); auth.prepareMutation.and.resolveTo();
-    TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection(), provideHttpClient(), provideHttpClientTesting(), { provide: PortalAuth, useValue: auth }] });
+    TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection(), provideHttpClient(withXhr()), provideHttpClientTesting(), { provide: PortalAuth, useValue: auth }] });
     api = TestBed.inject(PortalTeacherApi); http = TestBed.inject(HttpTestingController);
   });
   afterEach(() => http.verify());

@@ -1,6 +1,6 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { portalNetworkInterceptor } from './portal-connection';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Router } from '@angular/router';
@@ -19,7 +19,7 @@ describe('PortalAuth', () => {
     jasmine.clock().install(); jasmine.clock().mockDate(new Date('2026-10-14T12:00:00Z'));
     router = jasmine.createSpyObj<Router>('Router', ['navigateByUrl'], { url: '/portal/admin' });
     router.navigateByUrl.and.resolveTo(true);
-    TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection(), provideHttpClient(withInterceptors([portalNetworkInterceptor])), provideHttpClientTesting(), { provide: Router, useValue: router }] });
+    TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection(), provideHttpClient(withXhr(), withInterceptors([portalNetworkInterceptor])), provideHttpClientTesting(), { provide: Router, useValue: router }] });
     auth = TestBed.inject(PortalAuth); http = TestBed.inject(HttpTestingController);
   });
   afterEach(() => { http.verify(); TestBed.resetTestingModule(); jasmine.clock().uninstall(); });

@@ -5,7 +5,7 @@ import {
   isDevMode,
 } from '@angular/core';
 import { provideRouter, TitleStrategy, withInMemoryScrolling } from '@angular/router';
-import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { provideServiceWorker } from '@angular/service-worker';
 import { portalNetworkInterceptor } from './portal/portal-connection';
 
@@ -21,7 +21,7 @@ export const appConfig: ApplicationConfig = {
       withInMemoryScrolling({ scrollPositionRestoration: 'enabled', anchorScrolling: 'enabled' }),
     ),
     { provide: TitleStrategy, useClass: SchoolTitleStrategy },
-    provideHttpClient(withInterceptors([portalNetworkInterceptor])),
+    provideHttpClient(withXhr(), withInterceptors([portalNetworkInterceptor])),
     provideServiceWorker('ngsw-worker.js', { enabled: !isDevMode(), scope: '/portal/', registrationStrategy: 'registerWhenStable:30000' }),
   ],
 };

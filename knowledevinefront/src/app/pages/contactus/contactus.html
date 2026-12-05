@@ -1,107 +1,57 @@
-<section class="banner">
-  <div class="banner-container">
-    <h1 class="banner-header">Get in Touch</h1>
-    <p class="banner-text">We'd love to hear from you or welcome you for a visit.</p>
-  </div>
-</section>
-<section class="contact">
-  <div class="contact-container">
-    <div class="contact-row">
-      <div class="contact-col">
-        <div class="contact-col-info">
-          <h2 class="contact-col-info-header">Contact Information</h2>
-          <div class="contact-col-info-row">
-            <mat-icon aria-hidden="true">location_on</mat-icon>
-            <p>2 Geelvink Street, Atlasville, Boksburg.</p>
-          </div>
-          <div class="contact-col-info-row">
-            <mat-icon aria-hidden="true">call</mat-icon
-            ><a href="tel:+27613041993">+27 61 304 1993</a>
-          </div>
-          <div class="contact-col-info-row">
-            <mat-icon aria-hidden="true">email</mat-icon
-            ><a href="mailto:info@knowledgevinemontessori.co.za"
-              >info&#64;knowledgevinemontessori.co.za</a
-            >
-          </div>
-        </div>
-      </div>
-      <div class="contact-col">
-        <div class="contact-form">
-          <h2 class="contact-form-header">
-            {{ openDayEnquiry() ? 'Ask About Our Open Day' : 'Send Us a Message' }}
-          </h2>
-          @if (openDayEnquiry()) {
-            <p class="form-intro">
-              Tell us a little about your family, or ask anything you'd like to know before your
-              visit.
-            </p>
-          }
-          <form [formGroup]="contactForm" (ngSubmit)="submitForm()" [attr.aria-busy]="sending()">
-            <mat-form-field appearance="outline" class="full-width">
-              <mat-label>Your Name</mat-label
-              ><input
-                matInput
-                formControlName="name"
-                autocomplete="name"
-                maxlength="100"
-                [readonly]="sending()"
-              />
-              <mat-error>Please enter your name (up to 100 characters).</mat-error>
-            </mat-form-field>
-            <mat-form-field appearance="outline" class="full-width">
-              <mat-label>Your Contact Number</mat-label
-              ><input
-                matInput
-                type="tel"
-                formControlName="contactNumber"
-                autocomplete="tel"
-                maxlength="30"
-                [readonly]="sending()"
-              />
-              <mat-error>Please enter a contact number of 7–30 characters.</mat-error>
-            </mat-form-field>
-            <mat-form-field appearance="outline" class="full-width">
-              <mat-label>Your Email</mat-label
-              ><input
-                matInput
-                type="email"
-                formControlName="email"
-                autocomplete="email"
-                maxlength="254"
-                [readonly]="sending()"
-              />
-              <mat-error>Please enter a valid email address.</mat-error>
-            </mat-form-field>
-            <mat-form-field appearance="outline" class="full-width">
-              <mat-label>Your Message</mat-label
-              ><textarea
-                matInput
-                rows="5"
-                formControlName="message"
-                maxlength="4000"
-                [readonly]="sending()"
-              ></textarea>
-              <mat-error>Please enter a message (up to 4,000 characters).</mat-error>
-            </mat-form-field>
-            <div
-              class="form-feedback"
-              [class.success]="status() === 'success'"
-              [class.error]="status() === 'error'"
-              role="status"
-              aria-live="polite"
-              aria-atomic="true"
-            >
-              {{ feedback() }}
-            </div>
-            <button class="send-button" type="submit" [disabled]="sending()">
-              {{ sending() ? 'Sending your enquiry…' : 'Send Message' }}
-              <span aria-hidden="true">↗</span>
-            </button>
-            <p class="form-note">Your details help us respond to your enquiry.</p>
-          </form>
-        </div>
-      </div>
+<div class="contact-page">
+  <section class="hero wrap" aria-labelledby="contact-title">
+    <div class="hero-copy">
+      <p class="eyebrow">Come and say hello</p>
+      <h1 id="contact-title">Every little journey<br /><em>starts with hello.</em></h1>
+      <p class="lead">Meet Kaylynn, explore our learning spaces, and get a feeling for life at Knowledge Vine.</p>
+      <a class="visit-link" href="contact#contact-enquiry">Let’s arrange a visit <span aria-hidden="true">↓</span></a>
     </div>
+    <figure class="classroom">
+      <div class="frame"><img src="assets/images/knowledge-vine-classroom.jpg" alt="Inside Knowledge Vine Montessori: our world map, reading corner and hands-on learning spaces" width="1280" height="960" fetchpriority="high" decoding="async" /></div>
+      <figcaption>A little glimpse inside our school.</figcaption>
+    </figure>
+  </section>
+
+  <div class="contact-layout wrap">
+    <section class="details" aria-labelledby="welcome-title">
+      <p class="eyebrow">We’d love to hear from you</p>
+      <h2 id="welcome-title">A warm<br /> welcome awaits.</h2>
+      <div class="detail">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="3" /></svg>
+        <div><h3>Visit our school</h3><address>2 Geelvink Street<br />Atlasville, Boksburg</address><a class="directions" href="https://www.google.com/maps/search/?api=1&amp;query=2%20Geelvink%20Street%2C%20Atlasville%2C%20Boksburg" target="_blank" rel="noopener noreferrer">Get directions <span aria-hidden="true">↗</span><span class="sr-only"> (opens Google Maps in a new tab)</span></a></div>
+      </div>
+      <div class="detail">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m7 3 3 5-3 3a15 15 0 0 0 6 6l3-3 5 3-1 4C11 23 1 13 3 4Z" /></svg>
+        <div><h3>Give us a call</h3><a href="tel:+27613041993">061 304 1993</a></div>
+      </div>
+      <div class="detail">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2" y="4" width="20" height="16" rx="1" /><path d="m3 5 9 7 9-7" /></svg>
+        <div><h3>Send us an email</h3><a class="email-link" href="mailto:info@knowledgevinemontessori.co.za">info&#64;knowledgevinemontessori.co.za</a></div>
+      </div>
+    </section>
+
+    <section class="enquiry" id="contact-enquiry" tabindex="-1" aria-labelledby="enquiry-title">
+      <h2 class="contact-form-header" id="enquiry-title">Let’s start a conversation.</h2>
+      <p class="form-intro">Have a question or want to visit? Send us a message.</p>
+      <form [formGroup]="contactForm" (ngSubmit)="submitForm()" [attr.aria-busy]="sending()">
+        <div class="form-row">
+          <div class="field"><label for="contact-name">Your name</label><input id="contact-name" formControlName="name" autocomplete="name" maxlength="100" required [readonly]="sending()" [attr.aria-invalid]="fieldError('name')" [attr.aria-describedby]="fieldError('name') ? 'contact-name-error' : null" />
+            @if (fieldError('name')) { <small class="field-error" id="contact-name-error">Please enter your name (up to 100 characters).</small> }
+          </div>
+          <div class="field"><label for="contact-number">Contact number</label><input id="contact-number" type="tel" formControlName="contactNumber" autocomplete="tel" minlength="7" maxlength="30" required [readonly]="sending()" [attr.aria-invalid]="fieldError('contactNumber')" [attr.aria-describedby]="fieldError('contactNumber') ? 'contact-number-error' : null" />
+            @if (fieldError('contactNumber')) { <small class="field-error" id="contact-number-error">Please enter a contact number of 7–30 characters.</small> }
+          </div>
+        </div>
+        <div class="field"><label for="contact-email">Email address</label><input id="contact-email" type="email" formControlName="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="254" required [readonly]="sending()" [attr.aria-invalid]="fieldError('email')" [attr.aria-describedby]="fieldError('email') ? 'contact-email-error' : null" />
+          @if (fieldError('email')) { <small class="field-error" id="contact-email-error">Please enter a valid email address.</small> }
+        </div>
+        <div class="field"><label for="contact-message">Your message</label><textarea id="contact-message" formControlName="message" rows="5" maxlength="4000" required placeholder="Tell us a little about your family or ask us a question…" [readonly]="sending()" [attr.aria-invalid]="fieldError('message')" [attr.aria-describedby]="fieldError('message') ? 'contact-message-error' : null"></textarea>
+          @if (fieldError('message')) { <small class="field-error" id="contact-message-error">Please enter a message (up to 4,000 characters).</small> }
+        </div>
+        <div class="feedback" [class.success]="status() === 'success'" [class.error]="status() === 'error'" role="status" aria-live="polite" aria-atomic="true">{{ feedback() }}</div>
+        <button class="send-button" type="submit" [disabled]="sending()">{{ sending() ? 'Sending your enquiry…' : 'Send enquiry' }}<span aria-hidden="true">↗</span></button>
+        <p class="form-note">We’ll use your details to respond to your enquiry.</p>
+      </form>
+    </section>
   </div>
-</section>
+</div>

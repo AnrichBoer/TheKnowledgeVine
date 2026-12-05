@@ -17,5 +17,5 @@ with tempfile.TemporaryDirectory(prefix="knowledgevine-schema-") as folder:
     OUTPUT.write_text(
         "-- Generated with scripts/export_portal_schema.py.\n"
         "-- Use psql -v ON_ERROR_STOP=1; only KnowledgeVine databases are permitted.\n"
-        + GUARD.read_text() + "\n" + generated.read_text(encoding="utf-8-sig"), encoding="utf-8")
+        + GUARD.read_text() + "\n" + generated.read_text(encoding="utf-8-sig").rstrip() + "\n", encoding="utf-8")
 print(f"Schema SQL saved: {OUTPUT.relative_to(ROOT)}")

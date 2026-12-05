@@ -68,3 +68,7 @@ app-portal-parent {
     footer { flex-direction:column; gap:10px; }
   }
 }
+
+app-portal-parent .teacher-note-title { font-family:inherit; font-size:11px; font-weight:600; letter-spacing:.6px; margin:24px 0 10px; color:#536d47; }
+
+app-portal-parent .report-shortcut{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:20px 24px;margin:24px 0;background:#f1f5e9;border:1px solid #d8e1cd;border-left:3px solid #b29b4d;border-radius:9px;text-decoration:none;color:#07543e}app-portal-parent .report-shortcut strong{font-family:Georgia,serif;font-size:22px;font-weight:400}app-portal-parent .report-shortcut small{display:block;font-size:11px;color:#73846b;line-height:1.8;margin-top:7px}

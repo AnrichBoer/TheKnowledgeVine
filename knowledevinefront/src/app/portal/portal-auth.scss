@@ -28,6 +28,9 @@ a { color: #315c41; }
 .password-input { display: flex; position: relative; }
 .password-input input { padding-right: 62px; }
 .password-input button { position: absolute; right: 6px; top: 6px; bottom: 6px; border: 0; background: transparent; color: #3c6149; padding: 8px; cursor: pointer; font-size: 11px; }
+.password-input .eye-toggle { right: 0; top: 0; bottom: 0; min-width: 48px; min-height: 48px; display: grid; place-items: center; border-radius: 9px; }
+.eye-toggle svg { width: 22px; height: 22px; }
+.eye-toggle:focus-visible { outline: 2px solid #184f36; outline-offset: 2px; }
 .primary { display: flex; justify-content: space-between; align-items: center; border: 0; border-radius: 9px; background: #184f36; color: #fffdf6; padding: 16px 20px; font-size: 13px; font-weight: 600; cursor: pointer; margin-top: 18px; }
 .primary:disabled { opacity: .65; cursor: wait; }
 .link-button { text-decoration: none; }

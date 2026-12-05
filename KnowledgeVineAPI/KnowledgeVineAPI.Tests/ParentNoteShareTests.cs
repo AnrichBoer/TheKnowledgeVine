@@ -73,15 +73,77 @@ public class ParentNoteShareTests
             .DeliverAsync(false, true, share, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task EmailsOnceWhenTheNoteBecomesVisibleAndSkipsAlertParents()
+    {
+        await using var db = await School.Create();
+        var release = new DateTime(2026, 10, 15, 14, 0, 0, DateTimeKind.Utc);
+        var clock = new Clock(new DateTimeOffset(release.AddHours(-2), TimeSpan.Zero));
+        var transport = new FakeTransport();
+        var mail = Mail(db, transport, new()
+        {
+            ["Portal:Notifications:Mode"] = "Preview",
+            ["Portal:Notifications:GenerationEnabled"] = "true",
+            ["Portal:Notifications:SendingEnabled"] = "true",
+            ["Portal:Notifications:WorkerEnabled"] = "true",
+            ["Portal:Notifications:ActivatedAt"] = "2026-01-01T00:00:00Z"
+        }, clock: clock);
+        db.Context.NotificationPreferences.Add(new()
+        {
+            UserId = db.SecondParent.Id, EmailFallbackEnabled = true, EnabledAt = release, UpdatedAt = release, Version = 1
+        });
+        await db.Context.SaveChangesAsync();
+
+        await mail.ReleaseNewlyVisibleAsync(CancellationToken.None);
+        Assert.Empty(transport.Messages);
+
+        var note = await db.Context.DailyUpdates.SingleAsync();
+        db.Context.DailyUpdateRevisions.Add(Released(db, note, release, 1));
+        await db.Context.SaveChangesAsync();
+        await mail.ReleaseNewlyVisibleAsync(CancellationToken.None);
+        Assert.Empty(transport.Messages);
+
+        clock.Now = new DateTimeOffset(release, TimeSpan.Zero);
+        await mail.ReleaseNewlyVisibleAsync(CancellationToken.None);
+        var message = Assert.Single(transport.Messages);
+        Assert.Equal(db.Parent.Email, message.Recipient);
+        Assert.DoesNotContain(Secret, message.TextBody);
+
+        db.Context.DailyUpdateRevisions.Add(Released(db, note, release.AddHours(1), 2));
+        await db.Context.SaveChangesAsync();
+        clock.Now = new DateTimeOffset(release.AddHours(1), TimeSpan.Zero);
+        await mail.ReleaseNewlyVisibleAsync(CancellationToken.None);
+        await mail.ReleaseNewlyVisibleAsync(CancellationToken.None);
+        Assert.Single(transport.Messages);
+        Assert.Equal(note.Id, Assert.Single(await db.Context.ParentNoteShareMails.ToListAsync()).DailyUpdateId);
+    }
+
+    private static DailyUpdateRevision Released(School db, DailyUpdate note, DateTime release, int version) => new()
+    {
+        Id = Guid.NewGuid(), DailyUpdateId = note.Id, SourceVersion = version, PublicationEpoch = note.PublicationEpoch,
+        ContentJson = "{}", Decision = "approved", SubmittedByUserId = db.Teacher.Id, SubmittedAt = release,
+        EarliestReleaseAt = release, ReviewedByUserId = db.Teacher.Id, ReviewedAt = release, ReleaseAt = release, Version = 1
+    };
+
     private static ParentNoteNotifications Mail(School db, FakeTransport transport,
-        Dictionary<string, string?>? settings = null, bool development = false)
+        Dictionary<string, string?>? settings = null, bool development = false, TimeProvider? clock = null)
     {
         var values = new Dictionary<string, string?> { ["Portal:PublicUrl"] = "https://school.example.test" };
         if (settings is not null) foreach (var (key, value) in settings) values[key] = value;
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+        var alerts = new Dictionary<string, string?>(values);
+        if (!Uri.TryCreate(alerts["Portal:PublicUrl"], UriKind.Absolute, out _)) alerts["Portal:PublicUrl"] = "https://school.example.test";
+        var alertConfiguration = new ConfigurationBuilder().AddInMemoryCollection(alerts).Build();
         var environment = new Environment(development ? "Development" : "Production");
         return new(db.Context, transport, new PortalMailTemplates(configuration, environment), configuration, environment,
+            new PortalNotificationOptions(alertConfiguration, environment), clock ?? TimeProvider.System,
             NullLogger<ParentNoteNotifications>.Instance);
+    }
+
+    private sealed class Clock(DateTimeOffset start) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = start;
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     private sealed class School : IAsyncDisposable
@@ -109,9 +171,9 @@ public class ParentNoteShareTests
             var inactive = Person("Inactive", active: false);
             var pending = Person("Pending", ready: false);
             var other = Person("Other");
-            var child = new Student { FirstName = "Willow", LastName = "Fictional", TeacherUserId = teacher.Id };
-            var elsewhere = new Student { FirstName = "Oliver", LastName = "Fictional", TeacherUserId = teacher.Id, IsActive = false };
-            var otherChild = new Student { FirstName = "Nora", LastName = "Fictional", TeacherUserId = teacher.Id };
+            var child = new Student { FirstName = "Willow", LastName = "Fictional" };
+            var elsewhere = new Student { FirstName = "Oliver", LastName = "Fictional", IsActive = false };
+            var otherChild = new Student { FirstName = "Nora", LastName = "Fictional" };
             db.AddRange(teacher, parent, second, inactive, pending, other, child, elsewhere, otherChild);
             db.UserRoles.AddRange(
                 Role(teacher, PortalRoles.TeacherId), Role(parent, PortalRoles.ParentId), Role(second, PortalRoles.ParentId),

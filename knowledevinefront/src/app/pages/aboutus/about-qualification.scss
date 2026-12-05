@@ -1,0 +1,28 @@
+:host { display: block; }
+.wrap { width: min(1140px, calc(100% - 80px)); margin-inline: auto; }
+p { font-size: 14px; line-height: 1.9; color: #596552; margin: 0 0 18px; }
+.eyebrow { color: #846d39; font-size: 10px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; margin-bottom: 20px; }
+h2 { font: 500 clamp(34px, 3.5vw, 46px)/1.1 'Cormorant Garamond', serif; margin: 0 0 22px; }
+em { font-weight: 400; }
+.qualification { background: #f1f0e5; border-block: 1px solid #e1dfd0; padding-block: 72px; }
+.qualification-grid { display: grid; grid-template-columns: .85fr 1fr; align-items: center; gap: 100px; }
+.diploma-frame { margin: 0; padding: 20px 20px 0; background: #fffdf7; border: 1px solid #cebc8f; box-shadow: 0 16px 40px #4751390b; }
+.diploma-mount { padding: 14px; background: #e9e4d6; }
+.diploma-mount img { display: block; width: 100%; height: auto; }
+.diploma-frame figcaption { padding: 17px 0; text-align: center; font-size: 9px; line-height: 1.8; color: #76643d; }
+.diploma-frame figcaption span { padding-inline: 8px; }
+.credential-details { margin: 26px 0 20px; }
+.credential-details > div { padding-block: 12px; border-bottom: 1px solid #dcdacb; }
+dt { font-size: 9px; text-transform: uppercase; letter-spacing: .1em; color: #72785f; margin-bottom: 5px; }
+dd { font-size: 13px; line-height: 1.65; margin: 0; }
+dd span { color: #71775f; white-space: nowrap; }
+.view-diploma { display: inline-flex; gap: 20px; align-items: center; min-height: 44px; padding: 8px 0; border: 0; border-bottom: 1px solid #a78b49; background: transparent; color: #184f36; cursor: pointer; font-size: 12px; font-weight: 600; }
+.view-diploma:hover { color: #78602d; }
+@media (max-width: 1000px) { .wrap { width: calc(100% - 48px); } .qualification-grid { gap: 40px; } }
+@media (max-width: 700px) {
+  .wrap { width: calc(100% - 40px); }
+  .qualification { padding-block: 48px; }
+  .qualification-grid { grid-template-columns: 1fr; gap: 32px; }
+  .qualification-copy { grid-row: 1; }
+  .diploma-frame { max-width: 380px; margin-inline: auto; }
+}

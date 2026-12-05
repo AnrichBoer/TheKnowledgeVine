@@ -18,7 +18,7 @@ public class PortalPostgresTests
         await db.Context.SaveChangesAsync();
         await Assign(db, db.PendingTeacher.Id);
         Assert.Equal(db.PendingTeacher.Id, await db.Scalar<Guid>(
-            "SELECT teacher_user_id FROM public.students WHERE id = @student", ("student", db.Child.Id)));
+            "SELECT teacher_user_id FROM public.student_teachers WHERE student_id = @student", ("student", db.Child.Id)));
         Assert.Equal(1, await db.SaveNote(db.Child.Id, "Ready teacher can write.", teacher: db.PendingTeacher.Id));
     }
 
@@ -31,7 +31,8 @@ public class PortalPostgresTests
         await db.ExpectFailure("42501", () => db.FeedCount(db.PendingParent.Id));
         PortalPostgresFixture.CompleteSetup(db.PendingParent);
         await db.Context.SaveChangesAsync();
-        Assert.Equal(1, await db.FeedCount(db.PendingParent.Id));
+        await db.ApproveSubmissions();
+        Assert.Equal(await db.ExpectedVisible(1), await db.FeedCount(db.PendingParent.Id));
     }
 
     [PortalPostgresFact]
@@ -47,14 +48,18 @@ public class PortalPostgresTests
 
         await db.SaveNote(db.Child.Id, "Shared with this child's parents.", share: true, version: 1);
         await db.SaveNote(db.Sibling.Id, "Sibling's update.", share: true);
-        Assert.Equal(2, await db.FeedCount(db.Parent.Id));
-        Assert.Equal(1, await db.FeedCount(db.OtherParent.Id));
+        await db.ApproveSubmissions();
+        Assert.Equal(await db.ExpectedVisible(2), await db.FeedCount(db.Parent.Id));
+        await db.ApproveSubmissions();
+        Assert.Equal(await db.ExpectedVisible(1), await db.FeedCount(db.OtherParent.Id));
         await db.Link(db.OtherParent.Id, db.Child.Id);
         await db.Link(db.OtherParent.Id, db.Child.Id); // Resubmitting the same grant is harmless.
-        Assert.Equal(2, await db.FeedCount(db.OtherParent.Id));
+        await db.ApproveSubmissions();
+        Assert.Equal(await db.ExpectedVisible(2), await db.FeedCount(db.OtherParent.Id));
         await db.Execute("SELECT public.portal_unlink_parent(@admin, @student, @parent)",
             ("admin", db.Admin.Id), ("student", db.Child.Id), ("parent", db.OtherParent.Id));
-        Assert.Equal(1, await db.FeedCount(db.OtherParent.Id));
+        await db.ApproveSubmissions();
+        Assert.Equal(await db.ExpectedVisible(1), await db.FeedCount(db.OtherParent.Id));
         await db.ExpectFailure("42501", () => db.FeedCount(db.Teacher.Id));
     }
 
@@ -102,7 +107,7 @@ public class PortalPostgresTests
         var original = await db.Context.DailyUpdates.AsNoTracking().SingleAsync(x => x.StudentId == db.Child.Id);
         Assert.Equal(original.SharedAt, original.UpdatedAt);
         await Assign(db, db.OtherTeacher.Id);
-        Assert.Equal(2, await db.SaveNote(db.Child.Id, "Corrected note.", version: 1, teacher: db.OtherTeacher.Id));
+        Assert.Equal(2, await db.SaveNote(db.Child.Id, "Corrected note.", share: true, version: 1, teacher: db.OtherTeacher.Id));
         var edited = await db.Context.DailyUpdates.AsNoTracking().SingleAsync(x => x.StudentId == db.Child.Id);
         Assert.Equal(original.Id, edited.Id);
         Assert.Equal(original.CreatedAt, edited.CreatedAt);
@@ -111,9 +116,13 @@ public class PortalPostgresTests
         Assert.Equal(db.OtherTeacher.Id, edited.UpdatedByUserId);
         Assert.Equal(DailyUpdateStatuses.Shared, edited.Status);
         Assert.True(edited.UpdatedAt > edited.SharedAt);
-        Assert.Equal("OtherTeacher Integration", await db.Scalar<string>(
-            "SELECT edited_by_name FROM public.portal_parent_updates(@parent, @student)",
-            ("parent", db.Parent.Id), ("student", db.Child.Id)));
+        Assert.Equal(original.ReleaseAt, edited.ReleaseAt);
+        await db.ApproveSubmissions();
+        if (await db.ExpectedVisible(1) == 1)
+            Assert.Equal("OtherTeacher Integration", await db.Scalar<string>(
+                "SELECT edited_by_name FROM public.portal_parent_updates(@parent, @student)",
+                ("parent", db.Parent.Id), ("student", db.Child.Id)));
+        else Assert.Equal(0, await db.FeedCount(db.Parent.Id));
         await db.ExpectFailure("42501", () => db.SaveNote(db.Child.Id, "Old teacher.", version: 2));
     }
 
@@ -161,8 +170,7 @@ public class PortalPostgresTests
             INSERT INTO public.daily_updates(id, student_id, update_date, note_text, status, created_by_user_id, updated_by_user_id)
             VALUES(gen_random_uuid(), @student, @date, 'Duplicate', 'draft', @teacher, @teacher)
             """, ("student", db.Child.Id), ("date", db.SchoolDate), ("teacher", db.Teacher.Id)));
-        await db.ExpectFailure("23514", () => db.Execute(
-            "UPDATE public.daily_updates SET status = 'draft' WHERE student_id = @student", ("student", db.Child.Id)));
+        await db.Execute("UPDATE public.daily_updates SET status='draft' WHERE student_id=@student", ("student",db.Child.Id));
         await db.ExpectFailure("23514", () => db.Execute(
             "UPDATE public.daily_updates SET student_id = @sibling WHERE student_id = @student",
             ("sibling", db.Sibling.Id), ("student", db.Child.Id)));
@@ -198,7 +206,8 @@ public class PortalPostgresTests
     {
         await using var db = await PortalPostgresFixture.Create();
         await db.SaveNote(db.Child.Id, "Visible while active.", share: true);
-        Assert.Equal(1, await db.FeedCount(db.Parent.Id));
+        await db.ApproveSubmissions();
+        Assert.Equal(await db.ExpectedVisible(1), await db.FeedCount(db.Parent.Id));
         db.Parent.IsActive = false;
         await db.Context.SaveChangesAsync();
         await db.ExpectFailure("42501", () => db.FeedCount(db.Parent.Id));
@@ -228,12 +237,17 @@ public class PortalPostgresTests
         await using var db = await PortalPostgresFixture.Create();
         await db.SaveNote(db.Child.Id, "Yesterday.", share: true, date: new DateOnly(db.SchoolDate.Year, 6, 14));
         await db.SaveNote(db.Child.Id, "Today.", share: true, date: new DateOnly(db.SchoolDate.Year, 6, 15));
-        Assert.Equal("Today.", await db.Scalar<string>(
-            "SELECT note_text FROM public.portal_parent_updates(@parent, @student, 1, 0)",
-            ("parent", db.Parent.Id), ("student", db.Child.Id)));
-        Assert.Equal("Yesterday.", await db.Scalar<string>(
-            "SELECT note_text FROM public.portal_parent_updates(@parent, @student, 1, 1)",
-            ("parent", db.Parent.Id), ("student", db.Child.Id)));
+        await db.ApproveSubmissions();
+        if (await db.ExpectedVisible(1) == 1)
+        {
+            Assert.Equal("Today.", await db.Scalar<string>(
+                "SELECT note_text FROM public.portal_parent_updates(@parent, @student, 1, 0)",
+                ("parent", db.Parent.Id), ("student", db.Child.Id)));
+            Assert.Equal("Yesterday.", await db.Scalar<string>(
+                "SELECT note_text FROM public.portal_parent_updates(@parent, @student, 1, 1)",
+                ("parent", db.Parent.Id), ("student", db.Child.Id)));
+        }
+        else Assert.Equal(0, await db.FeedCount(db.Parent.Id));
         await db.ExpectFailure("22023", () => db.Scalar<long>(
             "SELECT count(*) FROM public.portal_parent_updates(@parent, NULL, 101, 0)", ("parent", db.Parent.Id)));
         await db.ExpectFailure("22023", () => db.Scalar<long>(

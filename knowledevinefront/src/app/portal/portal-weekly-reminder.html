@@ -1,0 +1,20 @@
+@if (admin) {
+  <section class="manager" aria-labelledby="weekly-reminder-title">
+    <div class="manager-heading"><div><p class="eyebrow">ONE MESSAGE FOR ALL PARENTS</p><h2 id="weekly-reminder-title">Reminder of the week</h2></div>@if (data(); as window) { <span class="status">{{ window.reminder ? (window.reminder.removedAt ? 'Removed' : 'Active') : 'Not published' }}</span> }</div>
+    @if (error()) { <p class="message error" role="alert">{{ error() }} @if (!editing()) { <button type="button" (click)="refresh()" [disabled]="loading() || busy()">Try again</button> }</p> }
+    @if (notice()) { <p class="message success" role="status">{{ notice() }}</p> }
+    @if (loading() && !data()) { <p role="status">Loading this week’s reminder…</p> }
+    @if (editing()) {
+      <div class="editor-layout"><form [formGroup]="form" (ngSubmit)="save()"><fieldset [disabled]="busy()"><label for="weekly-title">Title <span>{{ form.controls.title.value.length }} / 120</span><input id="weekly-title" formControlName="title" maxlength="120" placeholder="For example, Sun hats & water bottles" /></label><label for="weekly-message">Message <span>{{ form.controls.message.value.length }} / 1,000</span><textarea id="weekly-message" formControlName="message" maxlength="1000" rows="5" placeholder="What would you like parents to remember?"></textarea></label><p class="expiry">This week · {{ preview().weekStart | date:'d MMM':'+0200' }} – {{ preview().weekEnd | date:'d MMMM y':'+0200' }}<br /><small>Automatically ends Sunday at 23:59 South African time.</small></p><p class="hint">Publishing makes this visible immediately to all parents.</p><div class="actions"><button class="primary" type="submit" [disabled]="editExpired()">{{ busy() ? 'Saving…' : expectedPublishLabel() }}</button><button type="button" (click)="cancel()">Cancel</button></div></fieldset></form><div class="preview"><app-reminder-card [value]="preview()" [preview]="true" /><p class="hint">{{ data()?.reminder ? 'Original posted time is kept. Saved changes also show an Updated time.' : 'The posted time is set when you publish.' }}</p></div></div>
+    } @else if (data(); as window) {
+      @if (window.reminder; as reminder) {
+        @if (!reminder.removedAt) { <app-reminder-card [value]="reminder" /> } @else { <p class="hint">This week’s reminder was removed {{ reminder.removedAt | date:'d MMM, HH:mm':'+0200' }} SAST. You can edit and publish it again.</p> }
+        <div class="actions"><button type="button" (click)="edit()" [disabled]="busy()">{{ reminder.removedAt ? 'Edit and republish' : 'Edit reminder' }}</button>@if (!reminder.removedAt) { <button class="text-button" type="button" (click)="confirmRemoval()" [disabled]="busy()">Remove reminder</button> }</div>
+      } @else { <p class="hint">No reminder published for {{ window.weekStart | date:'d MMM':'+0200' }} – {{ window.weekEnd | date:'d MMMM y':'+0200' }}. Add a short message for all parents.</p><button class="primary" type="button" (click)="edit()">Add weekly reminder</button> }
+      @if (removing()) { <div class="remove-confirm" role="group" aria-label="Confirm reminder removal"><p>Remove this reminder from all parent dashboards? Its history will be kept.</p><div class="actions"><button type="button" (click)="remove()" [disabled]="busy()">{{ busy() ? 'Removing…' : 'Yes, remove reminder' }}</button><button type="button" (click)="keepReminder()" [disabled]="busy()">Keep reminder</button></div></div> }
+    }
+  </section>
+} @else {
+  @if (data()?.reminder; as reminder) { <div class="parent-reminder"><app-reminder-card [value]="reminder" /></div> }
+  @if (error()) { <p class="parent-error" role="status">We couldn’t check this week’s reminder. <button type="button" (click)="refresh()" [disabled]="loading()">Try again</button></p> }
+}

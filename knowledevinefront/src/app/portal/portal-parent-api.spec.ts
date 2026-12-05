@@ -1,6 +1,6 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { PortalAuth } from './portal-auth';
 import { PortalParentApi } from './portal-parent-api';
@@ -9,7 +9,7 @@ describe('Parent API boundary', () => {
   let api: PortalParentApi; let http: HttpTestingController; let auth: jasmine.SpyObj<PortalAuth>;
   beforeEach(() => {
     auth = jasmine.createSpyObj('PortalAuth', ['requireSignIn', 'prepareMutation']);
-    TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection(), provideHttpClient(), provideHttpClientTesting(), { provide: PortalAuth, useValue: auth }] });
+    TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection(), provideHttpClient(withXhr()), provideHttpClientTesting(), { provide: PortalAuth, useValue: auth }] });
     api = TestBed.inject(PortalParentApi); http = TestBed.inject(HttpTestingController);
   });
   afterEach(() => http.verify());

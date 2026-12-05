@@ -44,26 +44,6 @@ nav a.active {
   color: #184f36;
   border-color: #aa8b46;
 }
-.portal {
-  text-align: center;
-  color: #536547;
-  white-space: nowrap;
-}
-.portal span {
-  display: block;
-  background: #e5e8d8;
-  border-radius: 24px;
-  padding: 8px 20px;
-  font-size: 14px;
-  font-weight: 600;
-}
-.portal small {
-  display: block;
-  margin-top: 4px;
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
 .menu-toggle {
   display: none;
   background: transparent;
@@ -103,11 +83,5 @@ nav a.active {
   nav a {
     padding: 14px 12px;
     text-align: center;
-  }
-  .portal {
-    padding: 12px;
-  }
-  .portal span {
-    display: inline-block;
   }
 }

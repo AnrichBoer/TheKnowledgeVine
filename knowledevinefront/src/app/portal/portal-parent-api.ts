@@ -2,11 +2,12 @@ import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http'
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { PortalAuth } from './portal-auth';
+import { DailyCare } from './portal-daily-care';
 
 export interface ParentChild { id: string; firstName: string; lastName: string; }
-export interface ParentWindow { year: number; serverTime: string; nextYearAt: string; }
+export interface ParentWindow { year: number; serverTime: string; nextYearAt: string; nextReleaseAt?: string; }
 export interface ParentChildren extends ParentWindow { children: ParentChild[]; }
-export interface ParentNote { id: string; updateDate: string; noteText: string; authorName: string; editorName: string; sharedAt: string; updatedAt: string; isEdited: boolean; isNew?: boolean; }
+export interface ParentNote { id: string; updateDate: string; noteText: string; authorName: string; editorName: string; sharedAt: string; updatedAt: string; isEdited: boolean; care?: DailyCare | null; isNew?: boolean; }
 export interface ParentFeed extends ParentWindow { child: ParentChild; notes: ParentNote[]; nextBefore: string | null; seenBefore?: string | null; }
 
 @Injectable({ providedIn: 'root' })

@@ -50,7 +50,13 @@
         (click)="closeMenu()"
         >Contact Us</a
       >
-      <a class="portal" routerLink="/portal/login" (click)="closeMenu()">Parent Portal <span aria-hidden="true">↗</span></a>
+      <a
+        routerLink="/portal/login"
+        routerLinkActive="active"
+        ariaCurrentWhenActive="page"
+        (click)="closeMenu()"
+        >Parent Portal</a
+      >
     </nav>
   </div>
 </header>

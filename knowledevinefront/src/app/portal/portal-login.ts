@@ -1,4 +1,4 @@
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, DestroyRef, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { ReactiveFormsModule, FormBuilder, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { PortalAuth, portalError } from './portal-auth';
@@ -7,7 +7,8 @@ import { PortalReloadSafety } from './portal-reload-safety';
 
 @Component({
   selector: 'app-portal-login', imports: [ReactiveFormsModule, RouterLink],
-  templateUrl: './portal-login.html', styleUrl: './portal-auth.scss',
+  templateUrl: './portal-login.html', changeDetection: ChangeDetectionStrategy.Eager,
+ styleUrl: './portal-auth.scss',
 })
 export class PortalLogin {
   readonly auth = inject(PortalAuth);

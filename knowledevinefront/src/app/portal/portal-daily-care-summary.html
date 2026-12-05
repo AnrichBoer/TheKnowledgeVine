@@ -1,0 +1,8 @@
+@if (visible()) {
+  <section class="care-summary" aria-label="Daily care details">
+    <div class="care-card"><h3>Potty / nappy</h3><div class="tags">@for (item of potty(); track item.value) { <span>{{ item.label }}</span> } @empty { <span class="unrecorded">Observations not recorded</span> }</div>@if (care().changesVisits !== null) { <p class="visits">Changes / visits <strong>{{ care().changesVisits }}</strong></p> } @if (care().pottyNotes) { <p class="care-copy">{{ care().pottyNotes }}</p> }</div>
+    <div class="care-card"><h3>Food</h3><dl>@for (meal of meals; track meal.key) { <div><dt>{{ meal.label }}</dt><dd [class.unrecorded]="!care()[meal.key]">{{ food(care()[meal.key]) }}</dd></div> }</dl></div>
+    <div class="care-card"><h3>Mood</h3><div class="tags">@for (item of moods(); track item.value) { <span>{{ item.label }}</span> } @empty { <span class="unrecorded">Not recorded</span> }</div>@if (care().moods.includes('other') && care().moodOther) { <p class="care-copy">{{ care().moodOther }}</p> }</div>
+    <div class="care-card"><h3>Nap</h3><p class="nap-status" [class.unrecorded]="!care().nap">{{ care().nap === 'slept' ? 'Slept' : care().nap === 'no_nap' ? 'No nap' : 'Not recorded' }}</p>@if (care().nap === 'slept') { @if (care().napStart || care().napEnd) { <p class="care-copy">{{ care().napStart || 'Not recorded' }} – {{ care().napEnd || 'Not recorded' }}<small>South African time</small></p> } @else { <p class="unrecorded care-copy">Times not recorded</p> } }</div>
+  </section>
+}

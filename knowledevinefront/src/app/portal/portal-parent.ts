@@ -1,14 +1,21 @@
 import { DatePipe, DOCUMENT } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, DestroyRef, effect, inject, OnInit, PendingTasks, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, effect, inject, OnInit, PendingTasks, signal, untracked, viewChild, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { PortalAuth } from './portal-auth';
 import { ParentChild, ParentNote, ParentWindow, PortalParentApi } from './portal-parent-api';
+import { PortalDailyCareSummary } from './portal-daily-care-summary';
 import { PortalConnection } from './portal-connection';
 import { PortalReloadSafety } from './portal-reload-safety';
+import { PortalParentMessages } from './portal-parent-messages';
+import { PortalWeeklyReminder } from './portal-weekly-reminder';
 
-@Component({ selector: 'app-portal-parent', imports: [DatePipe, RouterLink], templateUrl: './portal-parent.html' })
+@Component({ selector: 'app-portal-parent', imports: [DatePipe, RouterLink, PortalDailyCareSummary, PortalWeeklyReminder, PortalParentMessages], changeDetection: ChangeDetectionStrategy.Eager,
+ templateUrl: './portal-parent.html' })
 export class PortalParent implements OnInit {
+  private readonly messages=viewChild(PortalParentMessages);
+  mayLeave(){return this.messages()?.mayLeave() ?? true;}
+  private readonly reminder=viewChild(PortalWeeklyReminder);
   readonly auth = inject(PortalAuth);
   private readonly api = inject(PortalParentApi);
   private readonly document = inject(DOCUMENT);
@@ -29,6 +36,7 @@ export class PortalParent implements OnInit {
   private preferred?: string;
   private disposed = false;
   private yearTimer?: ReturnType<typeof setTimeout>;
+  private releaseTimer?: ReturnType<typeof setTimeout>;
 
   constructor() {
     inject(PortalReloadSafety).protect(() => this.signingOut(), this.destroy);
@@ -67,7 +75,7 @@ export class PortalParent implements OnInit {
   name(child: ParentChild) { return `${child.firstName} ${child.lastName}`; }
 
   private clear() {
-    ++this.serial; clearTimeout(this.yearTimer);
+    ++this.serial; clearTimeout(this.yearTimer); clearTimeout(this.releaseTimer);
     this.children.set([]); this.selected.set(null); this.notes.set([]); this.nextBefore.set(null);
     this.year.set(null); this.loading.set(false); this.loadingMore.set(false); this.error.set('');
   }
@@ -91,9 +99,18 @@ export class PortalParent implements OnInit {
       else this.yearTimer = setTimeout(tick, Math.min(remaining, 3_600_000));
     };
     tick();
+    clearTimeout(this.releaseTimer);
+    if (data.nextReleaseAt) {
+      const releaseWait = Date.parse(data.nextReleaseAt) - Date.parse(data.serverTime) - (performance.now() - requestedAt) + 1000;
+      if (Number.isFinite(releaseWait) && releaseWait > 0) this.releaseTimer = setTimeout(() => {
+        if (!this.disposed && this.auth.session() && !this.signingOut() && !this.connection.disconnected()
+          && this.document.visibilityState !== 'hidden') this.pending.run(() => this.refresh());
+      }, Math.min(releaseWait, 86_400_000));
+    }
     return true;
   }
   async refresh() {
+    void this.reminder()?.refresh();
     const preferred = this.selected()?.id ?? this.preferred;
     this.clear(); const serial = this.serial; const owner = this.auth.session()?.id;
     if (!owner || this.signingOut()) return;
@@ -109,9 +126,10 @@ export class PortalParent implements OnInit {
     } catch (error) { if (this.current(serial, owner)) this.fail(error); }
     finally { if (this.current(serial, owner)) this.loading.set(false); }
   }
+  async chooseFromPicker(event:Event){const input=event.target as HTMLSelectElement;const id=input.value;input.value=this.selected()?.id ?? '';await this.choose(id);}
   async choose(id: string) {
     const child = this.children().find(c => c.id === id);
-    if (!child || this.signingOut()) return;
+    if (!child || this.signingOut() || !this.mayLeave()) return;
     const serial = ++this.serial; const owner = this.auth.session()?.id;
     this.preferred = child.id;
     this.selected.set(child); this.notes.set([]); this.nextBefore.set(null); this.error.set('');
@@ -148,6 +166,7 @@ export class PortalParent implements OnInit {
       : 'We couldn’t load your updates. Check your connection and try again.');
   }
   async logout() {
+    if(!this.mayLeave())return;
     this.signingOut.set(true); this.preferred = undefined; this.clear();
     try { await this.auth.logout(); }
     catch { this.error.set('We couldn’t sign you out. Check your connection and try again.'); }

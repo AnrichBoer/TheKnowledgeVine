@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.ComponentModel.DataAnnotations;
 using KnowledgeVineAPI.Models.Portal;
 using KnowledgeVineAPI.Services.Portal;
@@ -14,7 +15,8 @@ public sealed record PortalLoginRequest([Required, EmailAddress, StringLength(25
     [Required, StringLength(128)] string Password);
 public sealed record PortalRecoveryRequest([Required, EmailAddress, StringLength(256)] string Email);
 public sealed record PortalPasswordRequest(Guid UserId, [Required, StringLength(4096)] string Token,
-    [Required, StringLength(128, MinimumLength = 12)] string Password);
+    [Required, StringLength(128, MinimumLength = 12)] string Password, PortalAgreementInput? Agreement = null);
+public sealed record PortalSetupContextRequest(Guid UserId, [Required, StringLength(4096)] string Token);
 public sealed record PortalSession(Guid Id, string Name, string Email, string[] Roles, DateTimeOffset ExpiresAt, DateTimeOffset ServerTime);
 
 [ApiController]
@@ -41,7 +43,7 @@ public sealed class PortalAuthController(UserManager<PortalUser> users, SignInMa
     [HttpPost("login")]
     [AllowAnonymous]
     [EnableRateLimiting("portal-account")]
-    public async Task<IActionResult> Login(PortalLoginRequest request)
+    public async Task<IActionResult> Login(PortalLoginRequest request,[FromServices]PortalNotificationService alerts,CancellationToken ct)
     {
         var user = await users.FindByEmailAsync(request.Email.Trim());
         if (user is null || !user.IsActive || !user.EmailConfirmed || string.IsNullOrEmpty(user.PasswordHash)
@@ -51,6 +53,7 @@ public sealed class PortalAuthController(UserManager<PortalUser> users, SignInMa
         if (!result.Succeeded)
             return Unauthorized(new { message = "Unable to sign in. Check your email and password, or try again later." });
         var expires = clock.GetUtcNow() + PortalAuthentication.IdleTimeout;
+        await alerts.RevokeOtherDeviceOwner(user.Id,alerts.ReadDevice(Request.Cookies[PortalNotificationService.DeviceCookie]),ct);
         await HttpContext.SignInAsync(IdentityConstants.ApplicationScheme, await signIn.CreateUserPrincipalAsync(user),
             Properties(expires));
         return Ok(await Session(user, expires));
@@ -77,8 +80,11 @@ public sealed class PortalAuthController(UserManager<PortalUser> users, SignInMa
 
     [HttpPost("logout")]
     [Authorize]
-    public async Task<IActionResult> Logout()
+    public async Task<IActionResult> Logout([FromServices]PortalNotificationService alerts,CancellationToken ct)
     {
+        if(Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier),out var user))
+            await alerts.RevokeDevice(user,alerts.ReadDevice(Request.Cookies[PortalNotificationService.DeviceCookie]),ct);
+        Response.Cookies.Delete(PortalNotificationService.DeviceCookie);
         await HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
         return NoContent();
     }
@@ -105,6 +111,11 @@ public sealed class PortalAuthController(UserManager<PortalUser> users, SignInMa
     public Task<IActionResult> SetupPassword(PortalPasswordRequest request, CancellationToken cancellationToken)
         => CompletePassword(request, true, cancellationToken);
 
+    [HttpPost("setup-context"), AllowAnonymous, EnableRateLimiting("portal-account")]
+    public async Task<IActionResult> SetupContext(PortalSetupContextRequest request, CancellationToken cancellationToken)
+        => await links.SetupContextAsync(request.UserId, request.Token, cancellationToken) is { } context
+            ? Ok(context) : BadRequest(new { message = "This link is invalid, expired or already used. Request a new link." });
+
     [HttpPost("reset-password")]
     [AllowAnonymous]
     [EnableRateLimiting("portal-account")]
@@ -113,8 +124,10 @@ public sealed class PortalAuthController(UserManager<PortalUser> users, SignInMa
 
     private async Task<IActionResult> CompletePassword(PortalPasswordRequest request, bool initial, CancellationToken cancellationToken)
     {
-        var result = await links.SetPasswordAsync(request.UserId, request.Token, request.Password, initial, cancellationToken);
+        var result = await links.SetPasswordAsync(request.UserId, request.Token, request.Password, initial, cancellationToken, request.Agreement);
         if (result.Succeeded) await HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
+        var agreementError = result.Errors.FirstOrDefault(x => x.Code is "AgreementRequired" or "AgreementChanged");
+        if (agreementError is not null) return BadRequest(new { message = agreementError.Description, code = agreementError.Code });
         return result.Succeeded ? Ok(new { message = "Your password is set. Please sign in." })
             : BadRequest(new { message = result.Errors.Any(x => x.Code == "InvalidToken")
                 ? "This link is invalid, expired or already used. Request a new link."

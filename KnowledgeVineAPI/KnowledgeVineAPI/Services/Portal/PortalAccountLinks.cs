@@ -81,7 +81,7 @@ public sealed class PortalAccountLinks(PortalDbContext database, UserManager<Por
     }
 
     public async Task<IdentityResult> SetPasswordAsync(Guid userId, string encodedToken, string password, bool initial,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, PortalAgreementInput? agreement = null)
     {
         string token;
         try { token = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(encodedToken)); }
@@ -98,6 +98,19 @@ public sealed class PortalAccountLinks(PortalDbContext database, UserManager<Por
         {
             if (!string.IsNullOrEmpty(user.PasswordHash) ||
                 !await users.VerifyUserTokenAsync(user, SetupProvider, SetupPurpose, token)) return InvalidLink();
+            if (await users.IsInRoleAsync(user, PortalRoles.Parent))
+            {
+                if (agreement?.Accepted != true)
+                    return IdentityResult.Failed(new IdentityError { Code = "AgreementRequired", Description = "Please accept the Parent Portal Terms of Use and acknowledge the Privacy Notice before setting your password." });
+                if (agreement.TermsVersion != PortalLegalDocuments.TermsId || agreement.PrivacyVersion != PortalLegalDocuments.PrivacyId)
+                    return IdentityResult.Failed(new IdentityError { Code = "AgreementChanged", Description = "The terms or privacy notice have changed. Review the current documents and accept again." });
+                var terms = PortalLegalDocuments.Terms; var privacy = PortalLegalDocuments.Privacy;
+                database.PortalAgreements.Add(new()
+                {
+                    UserId = user.Id, TermsVersion = terms.Id, TermsSha256 = terms.Sha256, TermsText = terms.Markdown,
+                    PrivacyVersion = privacy.Id, PrivacySha256 = privacy.Sha256, PrivacyText = privacy.Markdown
+                });
+            }
             user.EmailConfirmed = true;
             result = await users.AddPasswordAsync(user, password);
         }
@@ -107,6 +120,7 @@ public sealed class PortalAccountLinks(PortalDbContext database, UserManager<Por
             result = await users.ResetPasswordAsync(user, token, password);
         }
         if (!result.Succeeded) return result;
+        await database.SaveChangesAsync(cancellationToken);
         if (user.LockoutEnabled)
         {
             result = await users.ResetAccessFailedCountAsync(user);
@@ -119,6 +133,18 @@ public sealed class PortalAccountLinks(PortalDbContext database, UserManager<Por
     }
 
     public static string Encode(string token) => WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
+
+    public async Task<PortalSetupContext?> SetupContextAsync(Guid userId, string encodedToken, CancellationToken cancellationToken)
+    {
+        string token;
+        try { token = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(encodedToken)); }
+        catch (Exception error) when (error is FormatException or ArgumentException) { return null; }
+        var user = await database.Users.AsNoTracking().SingleOrDefaultAsync(x => x.Id == userId, cancellationToken);
+        if (user is null || !user.IsActive || !string.IsNullOrEmpty(user.PasswordHash) || !await HasPortalRole(user)
+            || !await users.VerifyUserTokenAsync(user, SetupProvider, SetupPurpose, token)) return null;
+        return new(await users.IsInRoleAsync(user, PortalRoles.Parent), PortalLegalDocuments.TermsId, PortalLegalDocuments.PrivacyId);
+    }
+
     private async Task<bool> HasPortalRole(PortalUser user) => (await users.GetRolesAsync(user)).Intersect(PortalAuthentication.Roles).Any();
     private static IdentityResult InvalidLink() => IdentityResult.Failed(new IdentityError { Code = "InvalidToken", Description = "This link is invalid, expired or already used. Request a new link." });
 }

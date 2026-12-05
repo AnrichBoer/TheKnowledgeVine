@@ -24,10 +24,31 @@ public static class PortalDataServices
             .AddSignInManager().AddTokenProvider<PortalSetupTokenProvider>(PortalAccountLinks.SetupProvider);
         services.AddScoped<PortalAdminBootstrap>();
         services.AddScoped<PortalAdminService>();
+        services.AddScoped<PortalAdminNoteService>();
+        services.AddScoped<PortalTodayService>();
+        services.AddScoped<PortalNoteReviewService>();
+        services.AddScoped<PortalReminderService>();
+        services.AddScoped<PortalParentMessageService>();
+        services.AddSingleton<PortalPhotoStore>();
+        services.AddScoped<PortalPhotoService>();
+        services.AddScoped<PortalPhotoCleanup>();
+        services.AddHostedService<PortalPhotoCleanupWorker>();
+        services.AddSingleton<PortalReportStore>();
+        services.AddScoped<PortalReportService>();
+        services.AddScoped<PortalReportCleanup>();
+        services.AddHostedService<PortalReportCleanupWorker>();
         services.AddScoped<PortalTeacherService>();
+        services.AddScoped<PortalWorkingCopyService>();
+        services.AddSingleton<PortalNotificationOptions>();
+        services.AddScoped<PortalNotificationService>();
+        services.AddScoped<PortalNotificationDispatcher>();
+        services.AddScoped<IPortalNotificationTransport,PortalNotificationTransport>();
+        services.AddHostedService<PortalNotificationWorker>();
+        services.AddHttpClient("knowledgevine-push",client=>client.Timeout=TimeSpan.FromSeconds(20))
+            .ConfigurePrimaryHttpMessageHandler(()=>new SocketsHttpHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false})
+            .RemoveAllLoggers();
         services.AddScoped<PortalParentService>();
         services.AddScoped<ParentNoteNotifications>();
-        services.AddSingleton<ParentNoteShareQueue>();
         services.AddHostedService<ParentNoteShareWorker>();
         services.AddScoped<PortalAccountLinks>();
         services.AddScoped<PortalMailTemplates>();

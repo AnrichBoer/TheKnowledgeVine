@@ -19,7 +19,7 @@ public class PortalParentHttpTests
     {
         await using var scope = t.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PortalDbContext>();
-        var child = new Student { FirstName = "Fictional", LastName = Guid.NewGuid().ToString("N"), TeacherUserId = t.Teacher.Id, IsActive = active };
+        var child = new Student { FirstName = "Fictional", LastName = Guid.NewGuid().ToString("N"), Teachers = [new() { TeacherUserId = t.Teacher.Id }], IsActive = active };
         db.Students.Add(child);
         if (linked) db.ParentStudents.Add(new() { StudentId = child.Id, ParentUserId = parent ?? t.Parent.Id, LinkedByUserId = t.Admin.Id });
         await db.SaveChangesAsync(); return child;
@@ -28,9 +28,10 @@ public class PortalParentHttpTests
     {
         await using var scope = t.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PortalDbContext>();
+        t.Factory.Clock.Advance(TimeSpan.FromSeconds(1));
         var note = new DailyUpdate { StudentId = child.Id, UpdateDate = date ?? Start(t), NoteText = "First paragraph.\n\nSecond paragraph.\n\nThird paragraph.",
             Status = shared ? "shared" : "draft", CreatedByUserId = t.Teacher.Id, UpdatedByUserId = t.Teacher.Id };
-        db.DailyUpdates.Add(note); await db.SaveChangesAsync(); return note;
+        db.DailyUpdates.Add(note); await db.SaveChangesAsync(); if(shared) await t.ApproveNote(note.Id); return note;
     }
     private static async Task ChangeChild(AuthFixture t, Student child, bool unlink)
     {
@@ -148,14 +149,18 @@ public class PortalParentHttpTests
         });
         await using (var scope = t.Factory.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<PortalDbContext>(); (await db.Students.FindAsync(child.Id))!.TeacherUserId = t.Pending.Id;
+            t.Factory.Clock.Advance(TimeSpan.FromSeconds(1));
+            var db = scope.ServiceProvider.GetRequiredService<PortalDbContext>();
+            db.StudentTeachers.RemoveRange(await db.StudentTeachers.Where(x => x.StudentId == child.Id).ToArrayAsync());
+            db.StudentTeachers.Add(new() { StudentId = child.Id, TeacherUserId = t.Pending.Id });
             await db.SaveChangesAsync(); var saved = (await db.DailyUpdates.FindAsync(note.Id))!;
             saved.UpdatedByUserId = t.Pending.Id; saved.NoteText = "Corrected discovery."; await db.SaveChangesAsync();
         }
+        await t.ApproveNote(note.Id);
         await t.Login(t.Parent);
         var result = (await t.Client.GetFromJsonAsync<ParentNote>($"{Feed(child.Id)}/{note.Id}"))!;
         Assert.Equal("Fictional Teacher", result.AuthorName); Assert.Equal("Replacement Teacher", result.EditorName);
-        Assert.Equal(note.SharedAt, result.SharedAt); Assert.True(result.IsEdited); Assert.Equal("Corrected discovery.", result.NoteText);
+        Assert.True(result.SharedAt >= note.SharedAt); Assert.True(result.IsEdited); Assert.Equal("Corrected discovery.", result.NoteText);
     }
 
     [PortalBootstrapFact]

@@ -1,5 +1,7 @@
 # Step 9: first production deployment
 
+The current production release is **`20261101-220523`**, deployed in the authorised 2 November 2026 00:05 SAST run, with thirteen migrations, teacher autosave, admin Today and parent alert simulation. See [the current production/recovery record](production-next-improvements-20261102.md). Everything below is historical first-release context; its counts, runtime versions and original commands are not the current operating state.
+
 Release **`20261015-114126`**, deployed **15 October 2026 at 14:00 SAST** (12:00 UTC), after the user's explicit authorization. The VM was not accessed or changed.
 
 The live portal is [https://www.knowledgevinemontessori.co.za/portal/login](https://www.knowledgevinemontessori.co.za/portal/login). The original admin is `anrich@knowledgevinemontessori.co.za`, with the initial password supplied privately by the user. No password is recorded here. The production database starts with one ready admin, zero students and zero notes. Development/VM accounts were not copied.

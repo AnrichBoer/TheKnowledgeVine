@@ -5,7 +5,7 @@ using MimeKit;
 namespace KnowledgeVineAPI.Services.Mail;
 
 public sealed record EmailContent(string Recipient, string Subject, string TextBody,
-    string? HtmlBody = null, string? ReplyTo = null);
+    string? HtmlBody = null, string? ReplyTo = null,string? MessageId=null);
 
 public interface IEmailTransport
 {
@@ -26,6 +26,7 @@ public sealed class SmtpEmailTransport(IConfiguration configuration) : IEmailTra
         var sender = MailboxAddress.Parse(configuration["EmailSettings:FromEmail"]!);
         sender.Name = configuration["EmailSettings:FromName"] ?? "Knowledge Vine Montessori";
         var message = new MimeMessage();
+        if(content.MessageId!=null)message.MessageId=content.MessageId;
         message.From.Add(sender);
         message.To.Add(MailboxAddress.Parse(content.Recipient));
         if (!string.IsNullOrWhiteSpace(content.ReplyTo))

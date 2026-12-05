@@ -28,6 +28,15 @@ namespace KnowledgeVineAPI.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("Breakfast")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("breakfast");
+
+                    b.Property<int?>("ChangesVisits")
+                        .HasColumnType("integer")
+                        .HasColumnName("changes_visits");
+
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -38,15 +47,81 @@ namespace KnowledgeVineAPI.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by_user_id");
 
+                    b.Property<string>("Lunch")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("lunch");
+
+                    b.Property<string>("MoodOther")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasDefaultValue("")
+                        .HasColumnName("mood_other");
+
+                    b.PrimitiveCollection<string[]>("Moods")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text[]")
+                        .HasColumnName("moods")
+                        .HasDefaultValueSql("ARRAY[]::text[]");
+
+                    b.Property<string>("NapEnd")
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)")
+                        .HasColumnName("nap_end");
+
+                    b.Property<string>("NapStart")
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)")
+                        .HasColumnName("nap_start");
+
+                    b.Property<string>("NapStatus")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("nap_status");
+
                     b.Property<string>("NoteText")
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("note_text");
 
+                    b.PrimitiveCollection<string[]>("PottyChecks")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text[]")
+                        .HasColumnName("potty_checks")
+                        .HasDefaultValueSql("ARRAY[]::text[]");
+
+                    b.Property<string>("PottyNotes")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasDefaultValue("")
+                        .HasColumnName("potty_notes");
+
+                    b.Property<int>("PublicationEpoch")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("publication_epoch");
+
+                    b.Property<DateTime?>("ReleaseAt")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("release_at");
+
                     b.Property<DateTime?>("SharedAt")
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("shared_at");
+
+                    b.Property<string>("Snack")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("snack");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -93,13 +168,196 @@ namespace KnowledgeVineAPI.Data.Migrations
 
                     b.ToTable("daily_updates", null, t =>
                         {
-                            t.HasCheckConstraint("ck_daily_updates_note", "char_length(note_text) <= 2000 AND (status = 'draft' OR note_text ~ '[^[:space:]]')");
+                            t.HasCheckConstraint("ck_daily_updates_care", "cardinality(potty_checks)<=4 AND coalesce(array_ndims(potty_checks),1)=1\nAND potty_checks <@ ARRAY['dry','wet','bm','toilet']::text[] AND array_position(potty_checks,NULL) IS NULL\nAND (changes_visits IS NULL OR changes_visits BETWEEN 0 AND 99)\nAND char_length(potty_notes)<=300\nAND (breakfast IS NULL OR breakfast IN ('all','some','little_none'))\nAND (snack IS NULL OR snack IN ('all','some','little_none'))\nAND (lunch IS NULL OR lunch IN ('all','some','little_none'))\nAND cardinality(moods)<=5 AND coalesce(array_ndims(moods),1)=1\nAND moods <@ ARRAY['happy','calm','tired','upset','other']::text[] AND array_position(moods,NULL) IS NULL\nAND char_length(mood_other)<=120 AND ('other'=ANY(moods) OR mood_other !~ '[^[:space:]]')\nAND (nap_status IS NULL OR nap_status IN ('no_nap','slept'))\nAND (nap_start IS NULL OR nap_start ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$')\nAND (nap_end IS NULL OR nap_end ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$')\nAND (nap_status IS NOT DISTINCT FROM 'slept' OR (nap_start IS NULL AND nap_end IS NULL))\nAND (nap_start IS NULL OR nap_end IS NULL OR nap_end>nap_start)\nAND (status='draft' OR ((nap_start IS NULL)=(nap_end IS NULL)))");
 
-                            t.HasCheckConstraint("ck_daily_updates_shared_at", "(status = 'draft' AND shared_at IS NULL) OR (status = 'shared' AND shared_at IS NOT NULL)");
+                            t.HasCheckConstraint("ck_daily_updates_note", "char_length(note_text) <= 2000 AND (status = 'draft' OR note_text ~ '[^[:space:]]' OR cardinality(potty_checks)>0 OR changes_visits IS NOT NULL OR potty_notes ~ '[^[:space:]]' OR breakfast IS NOT NULL OR snack IS NOT NULL OR lunch IS NOT NULL OR cardinality(moods)>0 OR nap_status IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_daily_updates_release_at", "(shared_at IS NULL AND release_at IS NULL) OR (shared_at IS NOT NULL AND release_at IS NOT NULL AND release_at >= shared_at)");
+
+                            t.HasCheckConstraint("ck_daily_updates_shared_at", "status = 'draft' OR shared_at IS NOT NULL");
 
                             t.HasCheckConstraint("ck_daily_updates_status", "status IN ('draft', 'shared')");
 
                             t.HasCheckConstraint("ck_daily_updates_version", "version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.DailyUpdateRevision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ContentJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("content_json");
+
+                    b.Property<Guid>("DailyUpdateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("daily_update_id");
+
+                    b.Property<string>("Decision")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("decision");
+
+                    b.Property<DateTime>("EarliestReleaseAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("earliest_release_at");
+
+                    b.Property<string>("Feedback")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("feedback");
+
+                    b.Property<bool>("IsBaseline")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_baseline");
+
+                    b.Property<int>("PublicationEpoch")
+                        .HasColumnType("integer")
+                        .HasColumnName("publication_epoch");
+
+                    b.Property<DateTime?>("ReleaseAt")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("release_at");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<Guid?>("ReviewedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reviewed_by_user_id");
+
+                    b.Property<int>("SourceVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("source_version");
+
+                    b.Property<DateTime>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_at");
+
+                    b.Property<Guid>("SubmittedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("submitted_by_user_id");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReviewedByUserId");
+
+                    b.HasIndex("SubmittedByUserId");
+
+                    b.HasIndex("DailyUpdateId", "SourceVersion")
+                        .IsUnique();
+
+                    b.ToTable("daily_update_revisions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_note_revision_audit", "source_version>0 AND publication_epoch>0 AND version>0 AND jsonb_typeof(content_json)='object' AND ((decision='pending' AND reviewed_at IS NULL AND reviewed_by_user_id IS NULL AND release_at IS NULL AND feedback='') OR (decision='legacy' AND is_baseline AND reviewed_at IS NULL AND reviewed_by_user_id IS NULL AND release_at>=earliest_release_at AND feedback='') OR (decision IN ('approved','changes_requested') AND reviewed_at>=submitted_at AND reviewed_by_user_id IS NOT NULL AND ((decision='approved' AND release_at>=reviewed_at AND release_at>=earliest_release_at AND feedback='') OR (decision='changes_requested' AND release_at IS NULL AND feedback ~ '[^[:space:]]'))))");
+
+                            t.HasCheckConstraint("ck_note_revision_decision", "decision IN ('pending','approved','changes_requested','legacy')");
+                        });
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.DailyUpdateWorkingCopy", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int?>("BaseNoteVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("base_note_version");
+
+                    b.Property<string>("CareJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("care_json");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("LastRequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("last_request_hash");
+
+                    b.Property<Guid>("LastRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("last_request_id");
+
+                    b.Property<string>("NoteText")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("note_text");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.Property<int?>("SubmittedNoteVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("submitted_note_version");
+
+                    b.Property<DateOnly>("UpdateDate")
+                        .HasColumnType("date")
+                        .HasColumnName("update_date");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UpdatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by_user_id");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("UpdatedByUserId");
+
+                    b.HasIndex("StudentId", "UpdateDate")
+                        .IsUnique();
+
+                    b.ToTable("daily_update_working_copies", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_working_copy_content", "char_length(note_text)<=2000 AND jsonb_typeof(care_json)='object' AND state IN ('active','submitted','discarded') AND (state='active' OR (note_text='' AND care_json='{}'::jsonb))");
+
+                            t.HasCheckConstraint("ck_working_copy_version", "version>0 AND (base_note_version IS NULL OR base_note_version>0) AND (submitted_note_version IS NULL OR submitted_note_version>0) AND last_request_hash ~ '^[0-9a-f]{64}$'");
                         });
                 });
 
@@ -122,6 +380,121 @@ namespace KnowledgeVineAPI.Data.Migrations
                     b.HasIndex("StudentId");
 
                     b.ToTable("parent_feed_seen", (string)null);
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.ParentMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_at");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("message");
+
+                    b.Property<Guid>("ParentUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_user_id");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<Guid?>("ReviewedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reviewed_by_user_id");
+
+                    b.Property<DateTime>("SentAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.Property<DateOnly>("TargetDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("date")
+                        .HasColumnName("target_date");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReviewedByUserId");
+
+                    b.HasIndex("ParentUserId", "SentAt");
+
+                    b.HasIndex("StudentId", "TargetDate");
+
+                    b.ToTable("parent_notes", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_parent_notes_message", "char_length(message) BETWEEN 1 AND 500 AND message ~ '[^[:space:]]'");
+
+                            t.HasCheckConstraint("ck_parent_notes_state", "version>0 AND ((reviewed_at IS NULL AND reviewed_by_user_id IS NULL) OR (reviewed_at>=sent_at AND reviewed_by_user_id IS NOT NULL AND cancelled_at IS NULL)) AND (cancelled_at IS NULL OR cancelled_at>=sent_at)");
+                        });
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.ParentNoteShareMail", b =>
+                {
+                    b.Property<Guid>("DailyUpdateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("daily_update_id");
+
+                    b.Property<DateTime>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.HasKey("DailyUpdateId");
+
+                    b.ToTable("parent_note_share_mail", (string)null);
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.ParentNotificationPreference", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<bool>("EmailFallbackEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("email_fallback_enabled");
+
+                    b.Property<DateTime>("EnabledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("enabled_at");
+
+                    b.Property<bool>("PushEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("push_enabled");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("parent_notification_preferences", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_notification_preference_version", "version>0 AND updated_at>=enabled_at");
+                        });
                 });
 
             modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.ParentStudent", b =>
@@ -151,6 +524,567 @@ namespace KnowledgeVineAPI.Data.Migrations
                     b.HasIndex("StudentId");
 
                     b.ToTable("parent_students", (string)null);
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.PhotoAsset", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<long>("Bytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bytes");
+
+                    b.Property<string>("CleanupError")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("cleanup_error");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<int>("Height")
+                        .HasColumnType("integer")
+                        .HasColumnName("height");
+
+                    b.Property<Guid>("PostId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("post_id");
+
+                    b.Property<DateTime?>("RemovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("removed_at");
+
+                    b.Property<string>("UploadSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("upload_sha256");
+
+                    b.Property<int>("Width")
+                        .HasColumnType("integer")
+                        .HasColumnName("width");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("PostId");
+
+                    b.ToTable("photo_assets", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_photo_asset", "width>0 AND height>0 AND width<=2560 AND height<=2560 AND bytes>0 AND upload_sha256 ~ '^[0-9a-f]{64}$'");
+                        });
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.PhotoEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<DateTime>("At")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at")
+                        .HasDefaultValueSql("clock_timestamp()");
+
+                    b.Property<string>("ContentJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("content_json");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid?>("PostId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("post_id");
+
+                    b.Property<Guid?>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorId");
+
+                    b.HasIndex("PostId");
+
+                    b.HasIndex("StudentId");
+
+                    b.ToTable("photo_events", (string)null);
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.PhotoPermission", b =>
+                {
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.Property<string>("Evidence")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("evidence");
+
+                    b.Property<bool>("FamilyAllowed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("family_allowed");
+
+                    b.Property<bool>("GroupAllowed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("group_allowed");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recorded_by_user_id");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("version");
+
+                    b.HasKey("StudentId");
+
+                    b.HasIndex("RecordedByUserId");
+
+                    b.ToTable("photo_permissions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_photo_permission", "version>0 AND char_length(evidence) BETWEEN 1 AND 500 AND evidence ~ '[^[:space:]]'");
+                        });
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.PhotoPost", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Audience")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("audience");
+
+                    b.PrimitiveCollection<Guid[]>("AudienceIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("audience_ids");
+
+                    b.Property<string>("Caption")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("caption");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("EarliestReleaseAt")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("earliest_release_at");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("Feedback")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("feedback");
+
+                    b.Property<DateTime?>("ReleaseAt")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("release_at");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<Guid?>("ReviewedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reviewed_by_user_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid?>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.PrimitiveCollection<Guid[]>("SubjectIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("subject_ids");
+
+                    b.Property<DateTime?>("SubmittedAt")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_at");
+
+                    b.Property<Guid>("TeacherUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("teacher_user_id");
+
+                    b.Property<Guid>("UpdatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by_user_id");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("version");
+
+                    b.Property<DateOnly>("WeekStart")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("date")
+                        .HasColumnName("week_start");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("ReviewedByUserId");
+
+                    b.HasIndex("StudentId");
+
+                    b.HasIndex("UpdatedByUserId");
+
+                    b.HasIndex("TeacherUserId", "WeekStart");
+
+                    b.ToTable("photo_posts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_photo_post_audience", "(audience='individual' AND student_id IS NOT NULL) OR (audience='group' AND student_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_photo_post_status", "status IN ('draft','pending','changes_requested','approved','withdrawn') AND version>0 AND char_length(caption)<=300 AND char_length(feedback)<=500 AND cardinality(subject_ids)<=20 AND cardinality(audience_ids)<=200 AND array_position(subject_ids,NULL) IS NULL AND array_position(audience_ids,NULL) IS NULL");
+                        });
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.PortalAgreement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("AcceptedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("accepted_at")
+                        .HasDefaultValueSql("clock_timestamp()");
+
+                    b.Property<string>("PrivacySha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("privacy_sha256");
+
+                    b.Property<string>("PrivacyText")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("privacy_text");
+
+                    b.Property<string>("PrivacyVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("privacy_version");
+
+                    b.Property<string>("TermsSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("terms_sha256");
+
+                    b.Property<string>("TermsText")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("terms_text");
+
+                    b.Property<string>("TermsVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("terms_version");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "TermsVersion", "PrivacyVersion")
+                        .IsUnique();
+
+                    b.ToTable("portal_agreements", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_portal_agreement_documents", "terms_version ~ '[^[:space:]]' AND privacy_version ~ '[^[:space:]]' AND terms_sha256 ~ '^[0-9a-f]{64}$' AND privacy_sha256 ~ '^[0-9a-f]{64}$' AND char_length(terms_text)>0 AND char_length(privacy_text)>0");
+                        });
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.PortalNotificationDelivery", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("channel");
+
+                    b.Property<string>("ErrorCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("error_code");
+
+                    b.Property<Guid>("OutboxId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("outbox_id");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.Property<string>("TargetKey")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("target_key");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OutboxId", "Channel", "TargetKey")
+                        .IsUnique();
+
+                    b.ToTable("notification_deliveries", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_notification_delivery_attempts", "attempts BETWEEN 0 AND 4 AND channel IN ('push','email')");
+
+                            t.HasCheckConstraint("ck_notification_delivery_state", "state IN ('pending','attempting','sent','preview','uncertain','failed','retry','gone','suppressed')");
+                        });
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.PortalNotificationOutbox", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<DateTime?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finished_at");
+
+                    b.Property<Guid?>("LeaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lease_id");
+
+                    b.Property<DateTime?>("LeaseUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lease_until");
+
+                    b.Property<DateTime>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<DateOnly>("SchoolDate")
+                        .HasColumnType("date")
+                        .HasColumnName("school_date");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("State", "NextAttemptAt");
+
+                    b.HasIndex("UserId", "SchoolDate")
+                        .IsUnique();
+
+                    b.ToTable("notification_outbox", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_notification_outbox_state", "state IN ('pending','processing','sent','preview','uncertain','failed','suppressed')");
+
+                            t.HasCheckConstraint("ck_notification_outbox_time", "expires_at>created_at AND (lease_until IS NULL)=(lease_id IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.PortalProfileChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<string>("AfterFirstName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("after_first_name");
+
+                    b.Property<string>("AfterLastName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("after_last_name");
+
+                    b.Property<string>("BeforeFirstName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("before_first_name");
+
+                    b.Property<string>("BeforeLastName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("before_last_name");
+
+                    b.Property<DateTime>("ChangedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("changed_at")
+                        .HasDefaultValueSql("clock_timestamp()");
+
+                    b.Property<Guid?>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorUserId");
+
+                    b.HasIndex("StudentId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("profile_changes", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_profile_change_names", "before_first_name ~ '[^[:space:]]' AND before_last_name ~ '[^[:space:]]' AND after_first_name ~ '[^[:space:]]' AND after_last_name ~ '[^[:space:]]' AND (before_first_name <> after_first_name OR before_last_name <> after_last_name)");
+
+                            t.HasCheckConstraint("ck_profile_change_target", "(user_id IS NOT NULL) <> (student_id IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.PortalPushSubscription", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("EndpointHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("endpoint_hash");
+
+                    b.Property<string>("KeyId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("key_id");
+
+                    b.Property<string>("ProtectedSubscription")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("protected_subscription");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EndpointHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "RevokedAt");
+
+                    b.ToTable("push_subscriptions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_push_subscription", "endpoint_hash ~ '^[0-9a-f]{64}$' AND char_length(protected_subscription)>0 AND char_length(key_id)>0 AND (revoked_at IS NULL OR revoked_at>=created_at)");
+                        });
                 });
 
             modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.PortalUser", b =>
@@ -298,10 +1232,6 @@ namespace KnowledgeVineAPI.Data.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("last_name");
 
-                    b.Property<Guid?>("TeacherUserId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("teacher_user_id");
-
                     b.Property<DateTime>("UpdatedAt")
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("timestamp with time zone")
@@ -310,11 +1240,289 @@ namespace KnowledgeVineAPI.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TeacherUserId");
-
                     b.ToTable("students", null, t =>
                         {
                             t.HasCheckConstraint("ck_students_names", "first_name ~ '[^[:space:]]' AND last_name ~ '[^[:space:]]'");
+                        });
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.StudentReportCard", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("AcademicYear")
+                        .HasColumnType("integer")
+                        .HasColumnName("academic_year");
+
+                    b.Property<Guid?>("ActionByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("action_by_user_id");
+
+                    b.Property<long>("ByteSize")
+                        .HasColumnType("bigint")
+                        .HasColumnName("byte_size");
+
+                    b.Property<string>("CleanupError")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("cleanup_error");
+
+                    b.Property<DateTime?>("CleanupLastAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cleanup_last_attempt_at");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<DateTime?>("FirstPublishedAt")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_published_at");
+
+                    b.Property<string>("OriginalFilename")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("character varying(180)")
+                        .HasColumnName("original_filename");
+
+                    b.Property<int>("PageCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("page_count");
+
+                    b.Property<DateTime?>("PublishedAt")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("published_at");
+
+                    b.Property<Guid?>("PublishedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("published_by_user_id");
+
+                    b.Property<Guid?>("ReplacesReportId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("replaces_report_id");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("sha256");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.Property<int>("Term")
+                        .HasColumnType("integer")
+                        .HasColumnName("term");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTime>("UploadedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("uploaded_at");
+
+                    b.Property<Guid>("UploadedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("uploaded_by_user_id");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("version");
+
+                    b.Property<DateTime?>("WithdrawnAt")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("withdrawn_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActionByUserId");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("PublishedByUserId");
+
+                    b.HasIndex("ReplacesReportId");
+
+                    b.HasIndex("UploadedByUserId");
+
+                    b.HasIndex("StudentId", "UploadedAt");
+
+                    b.HasIndex("StudentId", "AcademicYear", "Term")
+                        .IsUnique()
+                        .HasDatabaseName("ux_report_published_period")
+                        .HasFilter("status='published'");
+
+                    b.ToTable("student_report_cards", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_report_content", "char_length(title) BETWEEN 1 AND 120 AND title ~ '[^[:space:]]' AND academic_year BETWEEN 2000 AND 2100 AND term BETWEEN 1 AND 4 AND byte_size BETWEEN 1 AND 10485760 AND page_count BETWEEN 1 AND 50 AND sha256 ~ '^[0-9a-f]{64}$' AND version>0");
+
+                            t.HasCheckConstraint("ck_report_state", "status IN ('draft','published','withdrawn','expired') AND expires_at>uploaded_at AND ((published_at IS NULL AND first_published_at IS NULL AND published_by_user_id IS NULL) OR (published_at IS NOT NULL AND first_published_at IS NOT NULL AND published_by_user_id IS NOT NULL AND first_published_at<=published_at AND expires_at=first_published_at+interval '30 days')) AND (status<>'published' OR published_at IS NOT NULL) AND (status<>'withdrawn' OR withdrawn_at IS NOT NULL) AND (deleted_at IS NULL OR (status IN ('withdrawn','expired') AND cleanup_last_attempt_at IS NOT NULL))");
+                        });
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.StudentReportCardEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<Guid>("ReportCardId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("report_card_id");
+
+                    b.Property<int>("SourceVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("source_version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorUserId");
+
+                    b.HasIndex("ReportCardId", "OccurredAt");
+
+                    b.ToTable("student_report_card_events", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_report_event", "kind IN ('uploaded','published','withdrawn','replaced','title_changed','expired','deleted','cleanup_failed') AND source_version>0");
+                        });
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.StudentTeacher", b =>
+                {
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.Property<Guid>("TeacherUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("teacher_user_id");
+
+                    b.Property<Guid?>("AssignedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_by_user_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("clock_timestamp()");
+
+                    b.HasKey("StudentId", "TeacherUserId");
+
+                    b.HasIndex("AssignedByUserId");
+
+                    b.HasIndex("TeacherUserId");
+
+                    b.ToTable("student_teachers", (string)null);
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.WeeklyReminder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("message");
+
+                    b.Property<DateTime>("PostedAt")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("posted_at");
+
+                    b.Property<DateTime?>("RemovedAt")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("removed_at");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UpdatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by_user_id");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("version");
+
+                    b.Property<DateOnly>("WeekStart")
+                        .HasColumnType("date")
+                        .HasColumnName("week_start");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("UpdatedByUserId");
+
+                    b.HasIndex("WeekStart")
+                        .IsUnique();
+
+                    b.ToTable("weekly_reminders", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_weekly_reminders_audit", "version>0 AND updated_at>=posted_at AND (removed_at IS NULL OR (removed_at>=posted_at AND removed_at<=updated_at))");
+
+                            t.HasCheckConstraint("ck_weekly_reminders_content", "title ~ '[^[:space:]]' AND message ~ '[^[:space:]]'");
+
+                            t.HasCheckConstraint("ck_weekly_reminders_week", "extract(isodow FROM week_start)=1 AND week_start=(date_trunc('week', timezone('Africa/Johannesburg', posted_at)))::date");
                         });
                 });
 
@@ -518,6 +1726,47 @@ namespace KnowledgeVineAPI.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.DailyUpdateRevision", b =>
+                {
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.DailyUpdate", null)
+                        .WithMany()
+                        .HasForeignKey("DailyUpdateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("SubmittedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.DailyUpdateWorkingCopy", b =>
+                {
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.ParentFeedSeen", b =>
                 {
                     b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
@@ -529,6 +1778,44 @@ namespace KnowledgeVineAPI.Data.Migrations
                     b.HasOne("KnowledgeVineAPI.Models.Portal.Student", null)
                         .WithMany()
                         .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.ParentMessage", b =>
+                {
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("ParentUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.ParentNoteShareMail", b =>
+                {
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.DailyUpdate", null)
+                        .WithMany()
+                        .HasForeignKey("DailyUpdateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.ParentNotificationPreference", b =>
+                {
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
@@ -554,12 +1841,206 @@ namespace KnowledgeVineAPI.Data.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.Student", b =>
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.PhotoAsset", b =>
+                {
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PhotoPost", null)
+                        .WithMany()
+                        .HasForeignKey("PostId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.PhotoEvent", b =>
                 {
                     b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
                         .WithMany()
-                        .HasForeignKey("TeacherUserId")
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PhotoPost", null)
+                        .WithMany()
+                        .HasForeignKey("PostId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.PhotoPermission", b =>
+                {
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("RecordedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.PhotoPost", b =>
+                {
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("TeacherUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.PortalAgreement", b =>
+                {
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.PortalNotificationDelivery", b =>
+                {
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalNotificationOutbox", null)
+                        .WithMany()
+                        .HasForeignKey("OutboxId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.PortalNotificationOutbox", b =>
+                {
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.PortalProfileChange", b =>
+                {
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.PortalPushSubscription", b =>
+                {
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.StudentReportCard", b =>
+                {
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("ActionByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("PublishedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.StudentReportCard", null)
+                        .WithMany()
+                        .HasForeignKey("ReplacesReportId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.Student", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("UploadedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.StudentReportCardEvent", b =>
+                {
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.StudentReportCard", null)
+                        .WithMany()
+                        .HasForeignKey("ReportCardId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.StudentTeacher", b =>
+                {
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("AssignedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.Student", null)
+                        .WithMany("Teachers")
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("TeacherUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.WeeklyReminder", b =>
+                {
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
@@ -611,6 +2092,11 @@ namespace KnowledgeVineAPI.Data.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.Student", b =>
+                {
+                    b.Navigation("Teachers");
                 });
 #pragma warning restore 612, 618
         }

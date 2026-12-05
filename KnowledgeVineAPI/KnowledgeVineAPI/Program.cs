@@ -14,6 +14,8 @@ namespace KnowledgeVineAPI
     {
         public static async Task<int> Main(string[] args)
         {
+            if (args.FirstOrDefault()=="--photo-process") return Services.Portal.PortalPhotoStore.RunWorker(args);
+            if (args.FirstOrDefault()=="--report-validate") return Services.Portal.PortalReportStore.ValidateWorker(args);
             var bootstrapAdmin = args.Contains("--bootstrap-admin");
             var builder = WebApplication.CreateBuilder(bootstrapAdmin ? [] : args);
             if (bootstrapAdmin) builder.Logging.ClearProviders();
@@ -57,6 +59,15 @@ namespace KnowledgeVineAPI
             builder.Services.AddRateLimiter(options =>
             {
                 options.RejectionStatusCode = 429;
+                options.AddPolicy("portal-report", context => RateLimitPartition.GetFixedWindowLimiter(
+                    context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "anonymous",
+                    _ => new FixedWindowRateLimiterOptions { PermitLimit=12, Window=TimeSpan.FromMinutes(1), QueueLimit=0, AutoReplenishment=true }));
+                options.AddPolicy("portal-photo", context => RateLimitPartition.GetFixedWindowLimiter(
+                    context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "anonymous",
+                    _ => new FixedWindowRateLimiterOptions {PermitLimit=30, Window=TimeSpan.FromMinutes(1), QueueLimit=0, AutoReplenishment=true}));
+                options.AddPolicy("portal-parent-note", context => RateLimitPartition.GetFixedWindowLimiter(
+                    context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? context.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
+                    _ => new FixedWindowRateLimiterOptions { PermitLimit=12, Window=TimeSpan.FromMinutes(1), QueueLimit=0, AutoReplenishment=true }));
                 options.AddPolicy("portal-account", context => RateLimitPartition.GetFixedWindowLimiter(
                     context.Connection.RemoteIpAddress?.ToString() ?? "local", _ => new FixedWindowRateLimiterOptions
                     {

@@ -20,6 +20,9 @@
     <ProjectReference Include="../KnowledgeVineAPI/KnowledgeVineAPI.csproj" />
   </ItemGroup>
 
+  <ItemGroup><Content Include="Fixtures/synthetic.heic" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+  <ItemGroup><Content Include="Fixtures/report-password-protected.pdf" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>

@@ -38,6 +38,8 @@ def backup():
     with os.fdopen(fd, 'wb') as stream, tarfile.open(fileobj=stream, mode='w:gz') as archive:
         for name in ['database.json', 'api.env', 'postgres.env', 'portal/keys']:
             archive.add(db.PRIVATE / name, arcname=name)
+        if (db.PRIVATE / 'portal/notification-keys').is_dir():
+            archive.add(db.PRIVATE / 'portal/notification-keys', arcname='portal/notification-keys')
         environment = db.ROOT / '.env'
         if not environment.exists():
             environment = db.PRIVATE / 'release.env'
@@ -45,7 +47,8 @@ def backup():
                        if line.startswith('KNOWLEDGEVINE_RELEASE='))
         if not re.fullmatch(r'\d{8}-\d{6}', release):
             raise RuntimeError('Unexpected KnowledgeVine release identifier.')
-        archive.add(db.ROOT / 'releases' / release / 'docker-compose.yml', arcname='deployment/docker-compose.yml')
+        # Frontend-only releases can pin web separately from the API release selector.
+        archive.add(db.ROOT / 'docker-compose.yml', arcname='deployment/docker-compose.yml')
         archive.add(environment, arcname='deployment/release.env')
         archive.add('/etc/nginx/sites-available/knowledgevinemontessori.co.za', arcname='deployment/school-nginx.conf')
     manifest = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in [dump, secret_archive]}
@@ -65,7 +68,7 @@ def restore_check(folder):
     name = 'knowledgevine-restorecheck-' + datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')
     # No published ports or shared network. Its temporary anonymous volume is removed afterwards.
     run(['docker', 'run', '-d', '--name', name, '--label', 'knowledgevine.restorecheck=true',
-         '--network', 'none', '--env-file', str(db.PRIVATE / 'postgres.env'), 'postgres:18.6'])
+         '--network', 'none', '--env-file', str(db.PRIVATE / 'postgres.env'), json.loads(run(['docker','inspect','knowledge-db']).stdout)[0]['Image']])
     try:
         for _ in range(45):
             result = subprocess.run(['docker', 'exec', name, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres'], capture_output=True)
@@ -87,6 +90,13 @@ SELECT 'notes=' || count(*) FROM daily_updates;
 SELECT 'ready_admins=' || count(*) FROM users u JOIN user_roles ur ON u.id=ur.user_id
 JOIN roles r ON r.id=ur.role_id WHERE r.name='Admin' AND portal_user_is_ready(u.id);
 """
+        # Include every application table present in this dedicated database, both
+        # before and after the additive parent-note migration.
+        tables = db.sql(db.OWNER, db.DATABASE, "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' AND table_name<>'__EFMigrationsHistory' ORDER BY table_name;").splitlines()
+        if not tables or any(not re.fullmatch(r'[a-z_]+', table) for table in tables):
+            raise RuntimeError('Unexpected KnowledgeVine application table identifier.')
+        for table in tables:
+            query += f"SELECT '{table}='||count(*)::text||':'||md5(coalesce(string_agg(md5(to_jsonb(t)::text),'' ORDER BY md5(to_jsonb(t)::text)),'')) FROM public.\"{table}\" t;\n"
         args = ['psql', '-X', '-At', '-v', 'ON_ERROR_STOP=1', '-U', db.OWNER, '-d', db.DATABASE]
         live = run(['docker', 'exec', '-i', 'knowledge-db', *args], input=query.encode()).stdout
         restored = run(['docker', 'exec', '-i', name, *args], input=query.encode()).stdout
