@@ -48,6 +48,9 @@ public static class PortalDataServices
             .ConfigurePrimaryHttpMessageHandler(()=>new SocketsHttpHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false})
             .RemoveAllLoggers();
         services.AddScoped<PortalParentService>();
+        services.AddScoped<ParentNoteNotifications>();
+        services.AddSingleton<ParentNoteShareQueue>();
+        services.AddHostedService<ParentNoteShareWorker>();
         services.AddScoped<PortalAccountLinks>();
         services.AddScoped<PortalMailTemplates>();
         services.AddScoped<PortalAccountPreviewMail>();

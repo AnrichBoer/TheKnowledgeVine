@@ -81,7 +81,7 @@ public sealed class PortalParentService(PortalDbContext db, TimeProvider clock)
         return false;
     }
 
-    public async Task<ParentFeed> FeedAsync(Guid parent, Guid childId, DateOnly? before, int limit, CancellationToken ct)
+    public async Task<ParentFeed> FeedAsync(Guid parent, Guid childId, DateOnly? before, int limit, string? seenBefore, CancellationToken ct)
     {
         var window = Window();
         if (limit is < 1 or > 50 || (before.HasValue && (before.Value < new DateOnly(window.Year, 1, 1)

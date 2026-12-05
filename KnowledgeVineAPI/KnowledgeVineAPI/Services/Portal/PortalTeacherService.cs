@@ -22,7 +22,7 @@ public sealed class PortalTeacherException(int status, string message) : Excepti
     public int Status { get; } = status;
 }
 
-public sealed class PortalTeacherService(PortalDbContext db, TimeProvider clock)
+public sealed class PortalTeacherService(PortalDbContext db, TimeProvider clock, IParentNoteShareQueue shares, ILogger<PortalTeacherService> logger)
 {
     private static readonly TimeZoneInfo SchoolZone = TimeZoneInfo.FindSystemTimeZoneById("Africa/Johannesburg");
     public DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), SchoolZone).DateTime);
@@ -129,6 +129,14 @@ public sealed class PortalTeacherService(PortalDbContext db, TimeProvider clock)
             await db.SaveChangesAsync(ct);
             var result = await EditorAsync(teacher, studentId, selected, ct);
             await tx.CommitAsync(ct);
+            if (ParentNoteShareRules.IsFirstShare(previouslyShared, shared))
+            {
+                try { shares.Enqueue(new(student.Id, student.FirstName, selected)); }
+                catch (Exception error)
+                {
+                    logger.LogWarning("Parent note mail failed ({ErrorType})", error.GetType().Name);
+                }
+            }
             return result;
         }
         catch (DbUpdateConcurrencyException) { throw Conflict(); }

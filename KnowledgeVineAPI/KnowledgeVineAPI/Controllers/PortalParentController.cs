@@ -17,8 +17,8 @@ public sealed class PortalParentController(PortalParentService parent, PortalRem
     [HttpGet("children")]
     public Task<ParentChildren> Children(CancellationToken ct) => parent.ChildrenAsync(Actor, ct);
     [HttpGet("children/{child:guid}/updates")]
-    public Task<IActionResult> Feed(Guid child, DateOnly? before, CancellationToken ct, int limit = 20)
-        => Handle(async () => Ok(await parent.FeedAsync(Actor, child, before, limit, ct)));
+    public Task<IActionResult> Feed(Guid child, DateOnly? before, string? seenBefore, CancellationToken ct, int limit = 20)
+        => Handle(async () => Ok(await parent.FeedAsync(Actor, child, before, limit, seenBefore, ct)));
     [HttpGet("children/{child:guid}/updates/{note:guid}")]
     public Task<IActionResult> Note(Guid child, Guid note, CancellationToken ct)
         => Handle(async () => Ok(await parent.NoteAsync(Actor, child, note, ct)));
