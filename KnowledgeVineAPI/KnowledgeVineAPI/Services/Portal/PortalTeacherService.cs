@@ -22,7 +22,7 @@ public sealed class PortalTeacherException(int status, string message) : Excepti
     public int Status { get; } = status;
 }
 
-public sealed class PortalTeacherService(PortalDbContext db, TimeProvider clock, IParentNoteShareQueue shares, ILogger<PortalTeacherService> logger)
+public sealed class PortalTeacherService(PortalDbContext db, TimeProvider clock)
 {
     private static readonly TimeZoneInfo SchoolZone = TimeZoneInfo.FindSystemTimeZoneById("Africa/Johannesburg");
     public DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), SchoolZone).DateTime);
@@ -109,7 +109,6 @@ public sealed class PortalTeacherService(PortalDbContext db, TimeProvider clock,
             if(await db.WorkingCopies.AnyAsync(w=>w.StudentId==studentId&&w.UpdateDate==selected&&w.State=="active",ct)
                 || (input.Share==false && note?.SharedAt!=null))
                 throw new PortalTeacherException(409,"A safe working draft is required. Update the app and compare the latest draft before saving.");
-            var previouslyShared = note?.Status == DailyUpdateStatuses.Shared || note?.SharedAt != null;
             var shared = input.Share.Value;
             // An older text-only client must not erase observations saved by a newer screen.
             var care = input.Care ?? (note == null ? new DailyCareDetails() : DailyCareDetails.From(note));
@@ -130,14 +129,6 @@ public sealed class PortalTeacherService(PortalDbContext db, TimeProvider clock,
             await db.SaveChangesAsync(ct);
             var result = await EditorAsync(teacher, studentId, selected, ct);
             await tx.CommitAsync(ct);
-            if (ParentNoteShareRules.IsFirstShare(previouslyShared, shared))
-            {
-                try { shares.Enqueue(new(student.Id, student.FirstName, selected)); }
-                catch (Exception error)
-                {
-                    logger.LogWarning("Parent note mail failed ({ErrorType})", error.GetType().Name);
-                }
-            }
             return result;
         }
         catch (DbUpdateConcurrencyException) { throw Conflict(); }

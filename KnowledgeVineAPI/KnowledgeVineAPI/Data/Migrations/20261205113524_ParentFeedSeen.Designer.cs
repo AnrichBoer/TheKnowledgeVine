@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace KnowledgeVineAPI.Data.Migrations
 {
     [DbContext(typeof(PortalDbContext))]
-    [Migration("20261205112524_ParentFeedSeen")]
+    [Migration("20261205113524_ParentFeedSeen")]
     partial class ParentFeedSeen
     {
         /// <inheritdoc />
@@ -448,6 +448,21 @@ namespace KnowledgeVineAPI.Data.Migrations
 
                             t.HasCheckConstraint("ck_parent_notes_state", "version>0 AND ((reviewed_at IS NULL AND reviewed_by_user_id IS NULL) OR (reviewed_at>=sent_at AND reviewed_by_user_id IS NOT NULL AND cancelled_at IS NULL)) AND (cancelled_at IS NULL OR cancelled_at>=sent_at)");
                         });
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.ParentNoteShareMail", b =>
+                {
+                    b.Property<Guid>("DailyUpdateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("daily_update_id");
+
+                    b.Property<DateTime>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.HasKey("DailyUpdateId");
+
+                    b.ToTable("parent_note_share_mail", (string)null);
                 });
 
             modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.ParentNotificationPreference", b =>
@@ -1786,6 +1801,15 @@ namespace KnowledgeVineAPI.Data.Migrations
                     b.HasOne("KnowledgeVineAPI.Models.Portal.Student", null)
                         .WithMany()
                         .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.ParentNoteShareMail", b =>
+                {
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.DailyUpdate", null)
+                        .WithMany()
+                        .HasForeignKey("DailyUpdateId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

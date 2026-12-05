@@ -397,7 +397,7 @@ public class PortalAuthHttpTests
             options.Pooling = false;
             var connection = new NpgsqlConnection(options.ConnectionString);
             await connection.OpenAsync();
-            foreach (var table in new[] { "users", "roles", "user_roles", "user_claims", "role_claims", "user_logins", "user_tokens", "students", "student_teachers", "parent_students", "daily_updates", "weekly_reminders", "daily_update_revisions", "portal_agreements", "parent_notes", "photo_permissions", "photo_posts", "photo_assets", "photo_events", "profile_changes", "daily_update_working_copies", "parent_notification_preferences", "push_subscriptions", "notification_outbox", "notification_deliveries", "student_report_cards", "student_report_card_events", "parent_feed_seen" })
+            foreach (var table in new[] { "users", "roles", "user_roles", "user_claims", "role_claims", "user_logins", "user_tokens", "students", "student_teachers", "parent_students", "daily_updates", "weekly_reminders", "daily_update_revisions", "portal_agreements", "parent_notes", "photo_permissions", "photo_posts", "photo_assets", "photo_events", "profile_changes", "daily_update_working_copies", "parent_notification_preferences", "push_subscriptions", "notification_outbox", "notification_deliveries", "student_report_cards", "student_report_card_events", "parent_feed_seen", "parent_note_share_mail" })
             {
                 await using var command = new NpgsqlCommand($"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING ALL)", connection);
                 await command.ExecuteNonQueryAsync();

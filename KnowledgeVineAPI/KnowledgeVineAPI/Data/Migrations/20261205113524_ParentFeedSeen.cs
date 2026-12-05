@@ -36,6 +36,24 @@ namespace KnowledgeVineAPI.Data.Migrations
                         onDelete: ReferentialAction.Restrict);
                 });
 
+            migrationBuilder.CreateTable(
+                name: "parent_note_share_mail",
+                columns: table => new
+                {
+                    daily_update_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    sent_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_parent_note_share_mail", x => x.daily_update_id);
+                    table.ForeignKey(
+                        name: "FK_parent_note_share_mail_daily_updates_daily_update_id",
+                        column: x => x.daily_update_id,
+                        principalTable: "daily_updates",
+                        principalColumn: "id",
+                        onDelete: ReferentialAction.Restrict);
+                });
+
             migrationBuilder.CreateIndex(
                 name: "IX_parent_feed_seen_student_id",
                 table: "parent_feed_seen",
@@ -47,6 +65,9 @@ namespace KnowledgeVineAPI.Data.Migrations
         {
             migrationBuilder.DropTable(
                 name: "parent_feed_seen");
+
+            migrationBuilder.DropTable(
+                name: "parent_note_share_mail");
         }
     }
 }

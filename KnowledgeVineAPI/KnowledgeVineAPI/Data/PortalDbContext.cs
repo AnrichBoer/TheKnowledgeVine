@@ -24,6 +24,7 @@ public sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
     public DbSet<StudentTeacher> StudentTeachers => Set<StudentTeacher>();
     public DbSet<DailyUpdateRevision> DailyUpdateRevisions => Set<DailyUpdateRevision>();
     public DbSet<ParentFeedSeen> ParentFeedSeen => Set<ParentFeedSeen>();
+    public DbSet<ParentNoteShareMail> ParentNoteShareMails => Set<ParentNoteShareMail>();
     public DbSet<WeeklyReminder> WeeklyReminders => Set<WeeklyReminder>();
     public DbSet<ParentMessage> ParentMessages => Set<ParentMessage>();
     public DbSet<PortalAgreement> PortalAgreements => Set<PortalAgreement>();
@@ -169,6 +170,13 @@ public sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
             b.HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => x.StudentId);
             b.Property(x => x.LastSeenAt).IsRequired();
+        });
+        builder.Entity<ParentNoteShareMail>(b =>
+        {
+            b.ToTable("parent_note_share_mail");
+            b.HasKey(x => x.DailyUpdateId);
+            b.HasOne<DailyUpdate>().WithMany().HasForeignKey(x => x.DailyUpdateId).OnDelete(DeleteBehavior.Restrict);
+            b.Property(x => x.SentAt).IsRequired();
         });
         builder.Entity<DailyUpdateRevision>(b =>
         {

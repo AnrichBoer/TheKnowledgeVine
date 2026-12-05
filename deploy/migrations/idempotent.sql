@@ -2579,7 +2579,7 @@ START TRANSACTION;
 
 DO $EF$
 BEGIN
-    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261205112524_ParentFeedSeen') THEN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261205113524_ParentFeedSeen') THEN
     CREATE TABLE parent_feed_seen (
         parent_user_id uuid NOT NULL,
         student_id uuid NOT NULL,
@@ -2593,16 +2593,28 @@ END $EF$;
 
 DO $EF$
 BEGIN
-    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261205112524_ParentFeedSeen') THEN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261205113524_ParentFeedSeen') THEN
+    CREATE TABLE parent_note_share_mail (
+        daily_update_id uuid NOT NULL,
+        sent_at timestamp with time zone NOT NULL,
+        CONSTRAINT "PK_parent_note_share_mail" PRIMARY KEY (daily_update_id),
+        CONSTRAINT "FK_parent_note_share_mail_daily_updates_daily_update_id" FOREIGN KEY (daily_update_id) REFERENCES daily_updates (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261205113524_ParentFeedSeen') THEN
     CREATE INDEX "IX_parent_feed_seen_student_id" ON parent_feed_seen (student_id);
     END IF;
 END $EF$;
 
 DO $EF$
 BEGIN
-    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261205112524_ParentFeedSeen') THEN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261205113524_ParentFeedSeen') THEN
     INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
-    VALUES ('20261205112524_ParentFeedSeen', '10.0.13');
+    VALUES ('20261205113524_ParentFeedSeen', '10.0.13');
     END IF;
 END $EF$;
 COMMIT;

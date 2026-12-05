@@ -49,7 +49,6 @@ public static class PortalDataServices
             .RemoveAllLoggers();
         services.AddScoped<PortalParentService>();
         services.AddScoped<ParentNoteNotifications>();
-        services.AddSingleton<ParentNoteShareQueue>();
         services.AddHostedService<ParentNoteShareWorker>();
         services.AddScoped<PortalAccountLinks>();
         services.AddScoped<PortalMailTemplates>();

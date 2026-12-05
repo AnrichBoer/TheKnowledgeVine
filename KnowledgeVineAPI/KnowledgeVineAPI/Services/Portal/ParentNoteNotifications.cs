@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Net;
-using System.Threading.Channels;
 using KnowledgeVineAPI.Data;
+using KnowledgeVineAPI.Models.Portal;
 using KnowledgeVineAPI.Services.Mail;
 using Microsoft.EntityFrameworkCore;
 
@@ -9,42 +9,27 @@ namespace KnowledgeVineAPI.Services.Portal;
 
 public sealed record ParentNoteShare(Guid StudentId, string ChildFirstName, DateOnly UpdateDate);
 
-public interface IParentNoteShareQueue
-{
-    void Enqueue(ParentNoteShare share);
-}
-
 public static class ParentNoteShareRules
 {
     public static bool IsFirstShare(bool previouslyShared, bool shared) => shared && !previouslyShared;
+
+    public static bool CoveredByUpdateAlert(PortalNotificationOptions options, DateTime now) =>
+        options.Enabled && (options.Preview || options.Send) && options.Generate && options.Worker
+        && options.ActivatedAt is DateTime activated && activated <= now;
 }
 
-public sealed class ParentNoteShareQueue(ILogger<ParentNoteShareQueue> logger) : IParentNoteShareQueue
-{
-    private readonly Channel<ParentNoteShare> channel = Channel.CreateUnbounded<ParentNoteShare>(
-        new UnboundedChannelOptions { SingleReader = true });
-
-    internal ChannelReader<ParentNoteShare> Reader => channel.Reader;
-
-    public void Enqueue(ParentNoteShare share)
-    {
-        if (!channel.Writer.TryWrite(share))
-            logger.LogWarning("Parent note mail was not queued.");
-    }
-}
-
-public sealed class ParentNoteShareWorker(
-    ParentNoteShareQueue queue, IServiceScopeFactory scopes, ILogger<ParentNoteShareWorker> logger) : BackgroundService
+public sealed class ParentNoteShareWorker(IServiceScopeFactory scopes, ILogger<ParentNoteShareWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await foreach (var share in queue.Reader.ReadAllAsync(stoppingToken))
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        while (await timer.WaitForNextTickAsync(stoppingToken))
         {
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<ParentNoteNotifications>()
-                    .DeliverAsync(previouslyShared: false, shared: true, share, CancellationToken.None);
+                    .ReleaseNewlyVisibleAsync(CancellationToken.None);
             }
             catch (Exception error)
             {
@@ -56,8 +41,31 @@ public sealed class ParentNoteShareWorker(
 
 public sealed class ParentNoteNotifications(
     PortalDbContext db, IEmailTransport transport, PortalMailTemplates templates,
-    IConfiguration configuration, IHostEnvironment environment, ILogger<ParentNoteNotifications> logger)
+    IConfiguration configuration, IHostEnvironment environment, PortalNotificationOptions alerts,
+    TimeProvider clock, ILogger<ParentNoteNotifications> logger)
 {
+    public async Task ReleaseNewlyVisibleAsync(CancellationToken ct)
+    {
+        if (!configuration.GetValue("Portal:Mail:NotifyParentsOnShare", true)) return;
+        if (!transport.IsAvailable)
+        {
+            logger.LogWarning("Parent note mail skipped because SMTP is not configured.");
+            return;
+        }
+        if (environment.IsDevelopment()
+            && (configuration.GetSection("Portal:Mail:AllowedRecipients").Get<string[]>() ?? []).Length == 0)
+        {
+            logger.LogWarning("Parent note mail skipped because development SMTP has no allowed recipients.");
+            return;
+        }
+        foreach (var note in await NewlyVisibleAsync(ct))
+        {
+            if (!await ClaimAsync(note.Id, ct)) continue;
+            await DeliverAsync(previouslyShared: false, shared: true,
+                new ParentNoteShare(note.StudentId, note.ChildFirstName, note.UpdateDate), ct);
+        }
+    }
+
     public async Task DeliverAsync(bool previouslyShared, bool shared, ParentNoteShare share, CancellationToken ct)
     {
         if (!ParentNoteShareRules.IsFirstShare(previouslyShared, shared)) return;
@@ -104,14 +112,49 @@ public sealed class ParentNoteNotifications(
         }
     }
 
+    private async Task<List<VisibleNote>> NewlyVisibleAsync(CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var year = TimeZoneInfo.ConvertTime(now, PortalSchoolTime.Zone).Year;
+        var start = new DateOnly(year, 1, 1);
+        var end = new DateOnly(year + 1, 1, 1);
+        var instant = now.UtcDateTime;
+        return await (
+            from note in db.DailyUpdates.AsNoTracking()
+            join student in db.Students.AsNoTracking() on note.StudentId equals student.Id
+            where student.IsActive && note.UpdateDate >= start && note.UpdateDate < end
+                && !db.ParentNoteShareMails.Any(m => m.DailyUpdateId == note.Id)
+                && db.DailyUpdateRevisions.Any(r => r.DailyUpdateId == note.Id && r.PublicationEpoch == note.PublicationEpoch
+                    && (r.Decision == "approved" || r.Decision == "legacy") && r.ReleaseAt != null && r.ReleaseAt <= instant)
+            select new VisibleNote(note.Id, student.Id, student.FirstName, note.UpdateDate)
+        ).ToListAsync(ct);
+    }
+
+    private async Task<bool> ClaimAsync(Guid noteId, CancellationToken ct)
+    {
+        db.ParentNoteShareMails.Add(new() { DailyUpdateId = noteId, SentAt = clock.GetUtcNow().UtcDateTime });
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateException)
+        {
+            db.ChangeTracker.Clear();
+            return false;
+        }
+    }
+
     private bool Accepts(string email)
     {
         var allowed = configuration.GetSection("Portal:Mail:AllowedRecipients").Get<string[]>() ?? [];
         return allowed.Length == 0 || allowed.Contains(email, StringComparer.OrdinalIgnoreCase);
     }
 
-    internal async Task<IReadOnlyList<string>> ActiveParentEmailsAsync(Guid studentId, CancellationToken ct) =>
-        await (
+    internal async Task<IReadOnlyList<string>> ActiveParentEmailsAsync(Guid studentId, CancellationToken ct)
+    {
+        var covered = ParentNoteShareRules.CoveredByUpdateAlert(alerts, clock.GetUtcNow().UtcDateTime);
+        return await (
             from link in db.ParentStudents.AsNoTracking()
             join user in db.Users.AsNoTracking() on link.ParentUserId equals user.Id
             join student in db.Students.AsNoTracking() on link.StudentId equals student.Id
@@ -121,9 +164,13 @@ public sealed class ParentNoteNotifications(
                 && user.PasswordHash != null && user.PasswordHash != ""
                 && user.Email != null && user.Email != ""
                 && role.NormalizedName == "PARENT"
+                && !(covered && db.NotificationPreferences.Any(p => p.UserId == user.Id && p.EmailFallbackEnabled))
             select user.Email!
         ).Distinct().ToListAsync(ct);
+    }
 
     private static string OneLine(string value) => value.Replace("\r", " ", StringComparison.Ordinal)
         .Replace("\n", " ", StringComparison.Ordinal).Trim();
+
+    private sealed record VisibleNote(Guid Id, Guid StudentId, string ChildFirstName, DateOnly UpdateDate);
 }

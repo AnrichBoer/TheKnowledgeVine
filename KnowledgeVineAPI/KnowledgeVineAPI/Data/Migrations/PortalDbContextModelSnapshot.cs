@@ -447,6 +447,21 @@ namespace KnowledgeVineAPI.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.ParentNoteShareMail", b =>
+                {
+                    b.Property<Guid>("DailyUpdateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("daily_update_id");
+
+                    b.Property<DateTime>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.HasKey("DailyUpdateId");
+
+                    b.ToTable("parent_note_share_mail", (string)null);
+                });
+
             modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.ParentNotificationPreference", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -1783,6 +1798,15 @@ namespace KnowledgeVineAPI.Data.Migrations
                     b.HasOne("KnowledgeVineAPI.Models.Portal.Student", null)
                         .WithMany()
                         .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.ParentNoteShareMail", b =>
+                {
+                    b.HasOne("KnowledgeVineAPI.Models.Portal.DailyUpdate", null)
+                        .WithMany()
+                        .HasForeignKey("DailyUpdateId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
