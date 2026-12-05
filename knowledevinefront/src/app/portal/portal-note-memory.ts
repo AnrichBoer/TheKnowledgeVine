@@ -1,8 +1,10 @@
 import { Injectable, signal } from '@angular/core';
+import { DailyCare } from './portal-daily-care';
 
 export interface UnsavedTeacherNote {
   ownerId: string; studentId: string; date: string; text: string;
-  expectedVersion: number | null; baseline: string;
+  expectedVersion: number | null; baseline: string;expectedDraftVersion?:number;
+  care?: DailyCare; baselineCare?: DailyCare;
 }
 
 // Deliberately memory-only: no localStorage, sessionStorage, IndexedDB or offline cache.

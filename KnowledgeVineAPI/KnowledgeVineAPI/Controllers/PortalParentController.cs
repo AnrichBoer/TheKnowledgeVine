@@ -9,9 +9,11 @@ namespace KnowledgeVineAPI.Controllers;
 [Route("portal/parent")]
 [Authorize(Policy = "PortalParent")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class PortalParentController(PortalParentService parent) : ControllerBase
+public sealed class PortalParentController(PortalParentService parent, PortalReminderService reminders) : ControllerBase
 {
     private Guid Actor => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    [HttpGet("weekly-reminder")]
+    public Task<ReminderWindow> WeeklyReminder(CancellationToken ct) => reminders.CurrentAsync(false,ct);
     [HttpGet("children")]
     public Task<ParentChildren> Children(CancellationToken ct) => parent.ChildrenAsync(Actor, ct);
     [HttpGet("children/{child:guid}/updates")]

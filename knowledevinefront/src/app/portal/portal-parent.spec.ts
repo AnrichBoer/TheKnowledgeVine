@@ -1,3 +1,4 @@
+import { PortalParentMessagesApi } from './portal-parent-messages-api';
 import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -5,8 +6,10 @@ import { provideRouter } from '@angular/router';
 import { PortalAuth } from './portal-auth';
 import { PortalParent } from './portal-parent';
 import { ParentChildren, ParentFeed, ParentNote, PortalParentApi } from './portal-parent-api';
+import { copyCare } from './portal-daily-care';
 import { PortalConnection } from './portal-connection';
 import { PortalReloadSafety } from './portal-reload-safety';
+import { PortalReminderApi } from './portal-reminder-api';
 
 describe('Parent daily feed', () => {
   const child = { id: 'child', firstName: 'Willow', lastName: 'Fictional' };
@@ -20,7 +23,7 @@ describe('Parent daily feed', () => {
     api = jasmine.createSpyObj('PortalParentApi', ['children', 'feed']);
     api.children.and.resolveTo({ ...window, children: [child, sibling] });
     api.feed.and.callFake(async id => ({ ...structuredClone(data), child: id === sibling.id ? sibling : child }));
-    await TestBed.configureTestingModule({ imports: [PortalParent], providers: [provideZonelessChangeDetection(), provideRouter([]), { provide: PortalParentApi, useValue: api }, { provide: PortalAuth, useValue: auth }] }).compileComponents();
+    await TestBed.configureTestingModule({ imports: [PortalParent], providers: [provideZonelessChangeDetection(), provideRouter([]), {provide:PortalParentMessagesApi,useValue:{list:async()=>({today:'2026-10-15',targetDate:'2026-10-16',serverTime:'2026-10-15T08:00:00Z',nextDayAt:'2026-10-15T22:00:00Z',notes:[],outstandingCount:0,nextOffset:null})}}, { provide: PortalParentApi, useValue: api }, { provide: PortalAuth, useValue: auth }, {provide:PortalReminderApi,useValue:{current:async()=>({weekStart:'2026-10-12',weekEnd:'2026-10-18',expiresAt:'2026-10-18T22:00:00Z',serverTime:window.serverTime,reminder:null})}}] }).compileComponents();
   });
   async function render() { const f = TestBed.createComponent(PortalParent); f.detectChanges(); await f.whenStable(); f.detectChanges(); return f; }
   function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(r => resolve = r); return { promise, resolve }; }
@@ -133,4 +136,19 @@ describe('Parent daily feed', () => {
     expect(c.notes()).toEqual([]); expect(c.children()).toEqual([]); expect(c.year()).toBeNull(); expect(api.feed).not.toHaveBeenCalled();
     f.destroy();
   });
+  it('shows every recorded care detail read-only together with the teacher’s note', async () => {
+    data.notes = [{ ...note, care: {...copyCare(),potty:['dry','bm','toilet'],changesVisits:0,pottyNotes:'Used the potty.',
+      breakfast:'all',snack:'some',lunch:'little_none',moods:['happy','other'],moodOther:'Excited',nap:'slept',napStart:'12:15',napEnd:'13:20'} }];
+    const f = await render(); const text = f.nativeElement.textContent;
+    for (const value of ['Potty / nappy','Bowel','Breakfast','Some','Little / none','Happy','Excited','12:15','13:20','Used the potty.',note.noteText]) {
+      expect(text.toLowerCase()).withContext(value).toContain(value.toLowerCase());
+    }
+    expect(f.nativeElement.querySelector('.visits strong').textContent).toBe('0');
+    expect(f.nativeElement.querySelector('input,textarea,form')).toBeNull();
+  });
+  it('does not invent care observations for legacy written-only notes', async () => {
+    const f = await render(); expect(f.nativeElement.querySelector('.care-summary')).toBeNull();
+    expect(f.nativeElement.textContent).not.toContain('No nap'); expect(f.nativeElement.querySelector('.note-copy').textContent).toBe(note.noteText);
+  });
+
 });

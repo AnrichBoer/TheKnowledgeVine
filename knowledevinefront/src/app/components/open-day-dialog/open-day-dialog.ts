@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import { MatDialogRef } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { Router } from '@angular/router';
@@ -8,6 +8,7 @@ import { OPEN_DAY } from '../../open-day.config';
   selector: 'app-open-day-dialog',
   imports: [MatIconModule],
   templateUrl: './open-day-dialog.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './open-day-dialog.scss',
 })
 export class OpenDayDialog {

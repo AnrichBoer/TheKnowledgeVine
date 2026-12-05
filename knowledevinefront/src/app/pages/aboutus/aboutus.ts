@@ -1,18 +1,12 @@
-import { CommonModule } from '@angular/common';
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { AboutQualification } from './about-qualification';
 
 @Component({
   selector: 'app-aboutus',
-  imports: [CommonModule],
+  imports: [RouterLink, AboutQualification],
   templateUrl: './aboutus.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './aboutus.scss',
 })
-export class Aboutus {
-
-
-  constructor() {
-    
-    
-  }
-
-}
+export class Aboutus {}

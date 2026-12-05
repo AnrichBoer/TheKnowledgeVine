@@ -1,0 +1,22 @@
+{
+  "results": {
+    "tokenRemoved": true,
+    "unticked": true,
+    "disabled": true,
+    "noticeVisible": true,
+    "noBrackets": true,
+    "contactIncluded": true,
+    "passwordPreserved": true,
+    "readingDoesNotAccept": true,
+    "escapeCloses": true,
+    "checkedEnables": true,
+    "apiEnforcesAcceptance": true,
+    "fits390": true,
+    "dialogFits390": true,
+    "fits320": true,
+    "dialogFits320": true,
+    "publicNotice": true,
+    "resetHasNoCheckbox": true
+  },
+  "errors": []
+}

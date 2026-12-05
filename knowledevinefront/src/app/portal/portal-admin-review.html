@@ -1,0 +1,25 @@
+<a class="back" routerLink="/portal/admin/daily-notes" [queryParams]="data() ? {date:data()!.date} : {}">← Daily notes</a>
+@if (loading()) { <p role="status">Loading the submitted update…</p> }
+@if (error()) { <div class="message error" role="alert">{{ error() }} @if (!busy()) { <button type="button" (click)="load()">Reload submission</button> }</div> }
+@if (notice()) { <p class="message" role="status">{{ notice() }}</p> }
+@if (data(); as review) {
+  <div class="heading"><div><p class="eyebrow">A LITTLE CARE, EVERY DAY</p><h1>Review {{ review.studentName }}’s update</h1><p class="intro">{{ review.date | date:'EEEE, d MMMM y' }}</p></div><span class="badge">{{ review.status === 'awaiting_review' ? 'Awaiting review' : review.status === 'changes_requested' ? 'Changes requested' : review.status === 'approved' ? 'Approved · awaiting 16:00' : review.status === 'released' ? 'Released to parents' : 'Draft · not submitted' }}</span></div>
+  @if (!review.isEnrolled) { <p class="message">This student has left school. Their history is retained; further review is unavailable.</p> }
+  @if (review.isReleased && review.status !== 'released') { <p class="message">Parents can see the previous approved version. This correction is private until approved.</p> }
+  @if (review.submission; as report) {
+    @if (report.sourceVersion !== review.noteVersion || review.status === 'draft') { <p class="message">The teacher has saved further changes. This is the last submitted version; wait for a fresh submission before reviewing.</p> }
+    <section class="report" aria-label="Submitted daily update"><div class="report-heading"><h2>Submitted update</h2><p class="hint">{{ report.submittedByName }} · {{ report.submittedAt | date:'d MMM y, HH:mm':'+0200' }} SAST · Version {{ report.sourceVersion }}</p></div>
+      <app-daily-care-summary [value]="report.care" />
+      <div class="teacher-note"><p class="eyebrow">A FEW WORDS FROM THE HEART</p><h2>Teacher’s notes</h2><p class="note-copy">{{ report.noteText || 'No additional teacher’s notes recorded.' }}</p></div>
+    </section>
+    @if (review.canReview) {
+      <section class="decision" aria-label="Review decision"><p class="timing">{{ releaseText() }}</p><p class="hint">Approval applies to the exact submitted version shown above. No update is released without approval.</p>
+        <label for="review-feedback">Message to teacher <span class="hint">(required when requesting changes)</span></label><textarea id="review-feedback" rows="3" maxlength="500" [value]="feedback()" (input)="feedback.set($any($event.target).value)" [disabled]="busy()" placeholder="Explain what needs to be corrected…"></textarea><p class="counter">{{ feedback().length }} / 500 · Visible to staff only</p>
+        @if (conflict()) { <p class="message error">This review is out of date. Reload the submission and check it again.</p><button type="button" (click)="freshReview()" [disabled]="busy()">Start fresh review</button> }
+        <div class="actions"><button type="button" (click)="decide('changes_requested')" [disabled]="busy() || conflict() || connection.disconnected() || feedback().length > 500">Request changes</button><button class="primary" type="button" (click)="decide('approved')" [disabled]="busy() || conflict() || connection.disconnected() || feedback().length > 500">{{ busy() ? 'Saving decision…' : 'Approve update ✓' }}</button></div>
+      </section>
+    } @else if (report.decision === 'legacy') { <p class="message">Previously released update. Preserved as legacy history; no admin approval has been invented.</p> }
+    @if (conflict() && !review.canReview && feedback()) { <label for="held-review">Your unsent message</label><textarea id="held-review" readonly [value]="feedback()"></textarea><button type="button" (click)="freshReview()">Discard message and reload</button> }
+    <details class="history"><summary>Submission and review history ({{ review.history.length }})</summary>@for (entry of review.history; track entry.id) { <article><h3>Version {{ entry.sourceVersion }} · {{ entry.decision === 'pending' ? 'Submitted for review' : entry.decision === 'approved' ? 'Approved' : entry.decision === 'legacy' ? 'Legacy publication' : 'Changes requested' }}</h3><p class="hint">Submitted by {{ entry.submittedByName }} · {{ entry.submittedAt | date:'d MMM y, HH:mm':'+0200' }} SAST</p>@if (entry.reviewedAt) { <p class="hint">{{ entry.reviewedByName }} · {{ entry.reviewedAt | date:'d MMM y, HH:mm':'+0200' }} SAST</p> }@if (entry.feedback) { <p class="note-copy">{{ entry.feedback }}</p> }<details><summary>View this submitted version</summary><app-daily-care-summary [value]="entry.care" /><p class="note-copy">{{ entry.noteText || 'No additional teacher’s notes.' }}</p></details></article> }</details>
+  } @else { <section class="report"><h2>No submission yet</h2><p class="hint">The teacher’s working draft must be submitted before it can be reviewed.</p></section> }
+}

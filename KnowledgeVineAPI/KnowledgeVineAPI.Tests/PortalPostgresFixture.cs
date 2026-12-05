@@ -107,7 +107,7 @@ internal sealed class PortalPostgresFixture : IAsyncDisposable
 
     private Student NewStudent(string firstName, Guid teacher)
     {
-        var student = new Student { FirstName = firstName, LastName = "Integration", TeacherUserId = teacher };
+        var student = new Student { FirstName = firstName, LastName = "Integration", Teachers = [new() { TeacherUserId = teacher }] };
         Context.Students.Add(student);
         return student;
     }
@@ -143,6 +143,16 @@ internal sealed class PortalPostgresFixture : IAsyncDisposable
         "SELECT version FROM public.portal_save_daily_update(@teacher, @student, @date, @note, @share, @version)",
         ("teacher", teacher ?? Teacher.Id), ("student", child), ("date", date ?? SchoolDate),
         ("note", text), ("share", share), ("version", version));
+
+    // Public SQL uses the real database clock. Before 16:00 all newly submitted fixture notes are pending.
+    // HTTP tests separately exercise exact pre/post-release boundaries with a session-local test clock.
+    public Task<long> ExpectedVisible(int total) => Scalar<long>(
+        "SELECT CASE WHEN EXISTS (SELECT 1 FROM public.daily_updates WHERE release_at > CURRENT_TIMESTAMP) THEN 0::bigint ELSE @total::bigint END", ("total", total));
+
+    public Task ApproveSubmissions() => Execute("""
+        UPDATE public.daily_update_revisions r SET decision='approved',reviewed_by_user_id=@admin
+        WHERE decision='pending' AND EXISTS(SELECT 1 FROM daily_updates n WHERE n.id=r.daily_update_id AND n.student_id IN (@child,@sibling) AND n.version=r.source_version AND n.status='shared' AND n.publication_epoch=r.publication_epoch);
+        """,("admin",Admin.Id),("child",Child.Id),("sibling",Sibling.Id));
 
     public Task<long> FeedCount(Guid parent) => Scalar<long>(
         "SELECT count(*) FROM public.portal_parent_updates(@parent)", ("parent", parent));

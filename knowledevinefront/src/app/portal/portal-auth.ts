@@ -4,6 +4,7 @@ import { DestroyRef, inject, Injectable, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { firstValueFrom, Subject, takeUntil } from 'rxjs';
 import { PortalNoteMemory } from './portal-note-memory';
+import type { PortalAgreementInput, PortalSetupContext } from './portal-legal';
 
 export type PortalRole = 'Admin' | 'Teacher' | 'Parent';
 export interface PortalSession {
@@ -83,9 +84,14 @@ export class PortalAuth {
     return response.message;
   }
 
-  async setPassword(userId: string, token: string, password: string, initial: boolean): Promise<void> {
+  async setupContext(userId: string, token: string): Promise<PortalSetupContext> {
     await this.csrf();
-    await firstValueFrom(this.http.post(`${this.base}/${initial ? 'setup-password' : 'reset-password'}`, { userId, token, password }));
+    return firstValueFrom(this.http.post<PortalSetupContext>(`${this.base}/setup-context`, { userId, token }));
+  }
+
+  async setPassword(userId: string, token: string, password: string, initial: boolean, agreement?: PortalAgreementInput): Promise<void> {
+    await this.csrf();
+    await firstValueFrom(this.http.post(`${this.base}/${initial ? 'setup-password' : 'reset-password'}`, { userId, token, password, ...(initial && agreement ? { agreement } : {}) }));
     this.clear();
     this.notes.clear();
   }

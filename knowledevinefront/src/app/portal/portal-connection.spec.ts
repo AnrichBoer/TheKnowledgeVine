@@ -1,4 +1,4 @@
-import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpClient, provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -9,7 +9,7 @@ import { PortalReloadSafety } from './portal-reload-safety';
 describe('Portal network-only requests', () => {
   let http: HttpClient; let backend: HttpTestingController; let connection: PortalConnection; let safety: PortalReloadSafety;
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection(), provideHttpClient(withInterceptors([portalNetworkInterceptor])), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection(), provideHttpClient(withXhr(), withInterceptors([portalNetworkInterceptor])), provideHttpClientTesting()] });
     http = TestBed.inject(HttpClient); backend = TestBed.inject(HttpTestingController); connection = TestBed.inject(PortalConnection); safety = TestBed.inject(PortalReloadSafety);
   });
   afterEach(() => backend.verify());

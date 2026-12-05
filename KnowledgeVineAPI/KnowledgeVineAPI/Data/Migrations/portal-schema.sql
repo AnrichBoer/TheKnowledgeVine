@@ -639,3 +639,1947 @@ BEGIN
     END IF;
 END $EF$;
 COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019080654_SharedTeachersAndDailyRelease') THEN
+    DO $knowledgevine_target$
+    BEGIN
+        IF current_database() NOT IN ('knowledgevine_local', 'knowledgevine', 'knowledgevine_live') THEN
+            RAISE EXCEPTION 'KnowledgeVine database target required' USING ERRCODE = '28000';
+        END IF;
+    END $knowledgevine_target$;
+
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019080654_SharedTeachersAndDailyRelease') THEN
+    DROP TRIGGER students_check_teacher ON public.students; DROP TRIGGER daily_updates_check_write ON public.daily_updates;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019080654_SharedTeachersAndDailyRelease') THEN
+    ALTER TABLE daily_updates ADD release_at timestamp with time zone;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019080654_SharedTeachersAndDailyRelease') THEN
+    CREATE TABLE student_teachers (
+        student_id uuid NOT NULL,
+        teacher_user_id uuid NOT NULL,
+        assigned_by_user_id uuid,
+        created_at timestamp with time zone NOT NULL DEFAULT (clock_timestamp()),
+        CONSTRAINT "PK_student_teachers" PRIMARY KEY (student_id, teacher_user_id),
+        CONSTRAINT "FK_student_teachers_students_student_id" FOREIGN KEY (student_id) REFERENCES students (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_student_teachers_users_assigned_by_user_id" FOREIGN KEY (assigned_by_user_id) REFERENCES users (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_student_teachers_users_teacher_user_id" FOREIGN KEY (teacher_user_id) REFERENCES users (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019080654_SharedTeachersAndDailyRelease') THEN
+    INSERT INTO public.student_teachers(student_id, teacher_user_id) SELECT id, teacher_user_id FROM public.students WHERE teacher_user_id IS NOT NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019080654_SharedTeachersAndDailyRelease') THEN
+    ALTER TABLE students DROP CONSTRAINT "FK_students_users_teacher_user_id";
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019080654_SharedTeachersAndDailyRelease') THEN
+    DROP INDEX "IX_students_teacher_user_id";
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019080654_SharedTeachersAndDailyRelease') THEN
+    ALTER TABLE students DROP COLUMN teacher_user_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019080654_SharedTeachersAndDailyRelease') THEN
+    UPDATE public.daily_updates SET release_at = shared_at WHERE status = 'shared';
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019080654_SharedTeachersAndDailyRelease') THEN
+    ALTER TABLE daily_updates ADD CONSTRAINT ck_daily_updates_release_at CHECK ((status = 'draft' AND release_at IS NULL) OR (status = 'shared' AND release_at IS NOT NULL AND release_at >= shared_at));
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019080654_SharedTeachersAndDailyRelease') THEN
+    CREATE INDEX "IX_student_teachers_assigned_by_user_id" ON student_teachers (assigned_by_user_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019080654_SharedTeachersAndDailyRelease') THEN
+    CREATE INDEX "IX_student_teachers_teacher_user_id" ON student_teachers (teacher_user_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019080654_SharedTeachersAndDailyRelease') THEN
+    -- Versioned rules for shared teacher assignments and timed parent release.
+    CREATE OR REPLACE FUNCTION public.portal_note_release_at(p_submitted_at timestamptz)
+    RETURNS timestamptz LANGUAGE sql IMMUTABLE STRICT SECURITY INVOKER SET search_path = pg_catalog, public AS $$
+        SELECT greatest(p_submitted_at,
+            (timezone('Africa/Johannesburg', p_submitted_at)::date + time '16:00') AT TIME ZONE 'Africa/Johannesburg');
+    $$;
+
+    CREATE OR REPLACE FUNCTION public.portal_check_teacher_assignment()
+    RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public AS $$
+    BEGIN
+        IF TG_OP = 'UPDATE' THEN
+            RAISE EXCEPTION 'Replace teacher links explicitly; original grants are immutable' USING ERRCODE = '23514';
+        END IF;
+        IF NOT public.portal_teacher_is_ready(NEW.teacher_user_id) THEN
+            RAISE EXCEPTION 'Assigned teacher must be active and have completed password setup' USING ERRCODE = '23514';
+        END IF;
+        IF NEW.assigned_by_user_id IS NOT NULL AND (NOT public.portal_user_has_role(NEW.assigned_by_user_id, 'Admin')
+            OR NOT public.portal_user_is_ready(NEW.assigned_by_user_id)) THEN
+            RAISE EXCEPTION 'Teacher links require a configured admin account' USING ERRCODE = '42501';
+        END IF;
+        RETURN NEW;
+    END;
+    $$;
+    CREATE TRIGGER student_teachers_check_link BEFORE INSERT OR UPDATE ON public.student_teachers
+    FOR EACH ROW EXECUTE FUNCTION public.portal_check_teacher_assignment();
+
+    CREATE OR REPLACE FUNCTION public.portal_stamp_teacher_links()
+    RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public AS $$
+    BEGIN
+        UPDATE public.students SET updated_at = clock_timestamp() WHERE id = COALESCE(NEW.student_id, OLD.student_id);
+        RETURN NULL;
+    END;
+    $$;
+    CREATE TRIGGER student_teachers_stamp AFTER INSERT OR DELETE ON public.student_teachers
+    FOR EACH ROW EXECUTE FUNCTION public.portal_stamp_teacher_links();
+
+    CREATE OR REPLACE FUNCTION public.portal_assign_teachers(p_admin_user_id uuid, p_student_id uuid, p_teacher_user_ids uuid[])
+    RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public AS $$
+    DECLARE v_teacher uuid;
+    BEGIN
+        IF NOT public.portal_user_has_role(p_admin_user_id, 'Admin') OR NOT public.portal_user_is_ready(p_admin_user_id) THEN
+            RAISE EXCEPTION 'Admin access required' USING ERRCODE = '42501';
+        END IF;
+        IF p_teacher_user_ids IS NULL OR cardinality(p_teacher_user_ids) > 200 OR array_position(p_teacher_user_ids, NULL) IS NOT NULL THEN
+            RAISE EXCEPTION 'A list of at most 200 teachers is required' USING ERRCODE = '22023';
+        END IF;
+        -- Match the application's user-before-student lock order.
+        PERFORM 1 FROM public.users WHERE id = ANY(p_teacher_user_ids) ORDER BY id FOR SHARE;
+        FOREACH v_teacher IN ARRAY p_teacher_user_ids LOOP
+            IF NOT public.portal_teacher_is_ready(v_teacher) THEN
+                RAISE EXCEPTION 'Assigned teacher must be active and have completed password setup' USING ERRCODE = '23514';
+            END IF;
+        END LOOP;
+        PERFORM 1 FROM public.students WHERE id = p_student_id AND is_active FOR UPDATE;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Active student not found' USING ERRCODE = 'P0002'; END IF;
+        DELETE FROM public.student_teachers WHERE student_id = p_student_id AND NOT (teacher_user_id = ANY(p_teacher_user_ids));
+        INSERT INTO public.student_teachers(student_id, teacher_user_id, assigned_by_user_id)
+        SELECT p_student_id, teacher, p_admin_user_id FROM (SELECT DISTINCT unnest(p_teacher_user_ids) AS teacher) chosen
+        ON CONFLICT(student_id, teacher_user_id) DO NOTHING;
+    END;
+    $$;
+
+    -- Compatibility helper: replace the assignment set with one teacher, or clear it.
+    CREATE OR REPLACE FUNCTION public.portal_assign_teacher(p_admin_user_id uuid, p_student_id uuid, p_teacher_user_id uuid)
+    RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public AS $$
+    BEGIN
+        PERFORM public.portal_assign_teachers(p_admin_user_id, p_student_id,
+            CASE WHEN p_teacher_user_id IS NULL THEN ARRAY[]::uuid[] ELSE ARRAY[p_teacher_user_id] END);
+    END;
+    $$;
+
+
+    CREATE OR REPLACE FUNCTION public.portal_check_daily_update()
+    RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public AS $$
+    DECLARE
+        v_actor uuid;
+        v_student public.students%ROWTYPE;
+        v_now timestamptz := clock_timestamp();
+    BEGIN
+        IF TG_OP = 'INSERT' THEN
+            v_actor := NEW.created_by_user_id;
+            NEW.updated_by_user_id := NEW.created_by_user_id;
+            NEW.created_at := v_now;
+            NEW.version := 1;
+        ELSE
+            v_actor := NEW.updated_by_user_id;
+            IF NEW.student_id IS DISTINCT FROM OLD.student_id
+               OR NEW.update_date IS DISTINCT FROM OLD.update_date
+               OR NEW.created_by_user_id IS DISTINCT FROM OLD.created_by_user_id THEN
+                RAISE EXCEPTION 'A daily note cannot be moved to another child, date or original author' USING ERRCODE = '23514';
+            END IF;
+            IF OLD.status = 'shared' AND NEW.status <> 'shared' THEN
+                RAISE EXCEPTION 'Shared notes remain shared when corrected' USING ERRCODE = '23514';
+            END IF;
+            NEW.created_at := OLD.created_at;
+            NEW.version := OLD.version + 1;
+        END IF;
+
+        SELECT * INTO v_student FROM public.students WHERE id = NEW.student_id FOR SHARE;
+        IF NOT FOUND OR NOT v_student.is_active OR NOT EXISTS (SELECT 1 FROM public.student_teachers st WHERE st.student_id = NEW.student_id AND st.teacher_user_id = v_actor)
+           OR NOT public.portal_teacher_is_ready(v_actor) THEN
+            RAISE EXCEPTION 'Only the active assigned teacher can write this note' USING ERRCODE = '42501';
+        END IF;
+        NEW.updated_at := v_now;
+        IF NEW.status = 'shared' THEN
+            IF TG_OP = 'UPDATE' AND OLD.status = 'shared' THEN
+                NEW.shared_at := OLD.shared_at;
+                NEW.release_at := OLD.release_at;
+            ELSE
+                NEW.shared_at := v_now;
+                NEW.release_at := public.portal_note_release_at(v_now);
+            END IF;
+        ELSE
+            NEW.shared_at := NULL;
+            NEW.release_at := NULL;
+        END IF;
+        RETURN NEW;
+    END;
+    $$;
+
+    CREATE TRIGGER daily_updates_check_write BEFORE INSERT OR UPDATE ON public.daily_updates FOR EACH ROW EXECUTE FUNCTION public.portal_check_daily_update();
+
+    CREATE OR REPLACE FUNCTION public.portal_save_daily_update(
+        p_teacher_user_id uuid, p_student_id uuid, p_update_date date, p_note_text text,
+        p_share boolean DEFAULT false, p_expected_version integer DEFAULT NULL)
+    RETURNS public.daily_updates LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public AS $$
+    DECLARE
+        v_student public.students%ROWTYPE;
+        v_note public.daily_updates%ROWTYPE;
+        v_result public.daily_updates%ROWTYPE;
+    BEGIN
+        IF p_update_date IS NULL OR p_note_text IS NULL OR p_share IS NULL THEN
+            RAISE EXCEPTION 'A school date, note text and share choice are required' USING ERRCODE = '22023';
+        END IF;
+        PERFORM 1 FROM public.users WHERE id = p_teacher_user_id FOR SHARE;
+        SELECT * INTO v_student FROM public.students WHERE id = p_student_id FOR UPDATE;
+        IF NOT FOUND OR NOT v_student.is_active OR NOT EXISTS (SELECT 1 FROM public.student_teachers st WHERE st.student_id = p_student_id AND st.teacher_user_id = p_teacher_user_id)
+           OR NOT public.portal_teacher_is_ready(p_teacher_user_id) THEN
+            RAISE EXCEPTION 'Only the active assigned teacher can write this note' USING ERRCODE = '42501';
+        END IF;
+        SELECT * INTO v_note FROM public.daily_updates
+        WHERE student_id = p_student_id AND update_date = p_update_date FOR UPDATE;
+        IF FOUND THEN
+            IF p_expected_version IS NULL OR p_expected_version <> v_note.version THEN
+                RAISE EXCEPTION 'The note changed; reload before saving' USING ERRCODE = '40001';
+            END IF;
+            UPDATE public.daily_updates SET note_text = p_note_text,
+                status = CASE WHEN p_share OR v_note.status = 'shared' THEN 'shared' ELSE 'draft' END,
+                updated_by_user_id = p_teacher_user_id
+            WHERE id = v_note.id RETURNING * INTO v_result;
+        ELSE
+            IF p_expected_version IS NOT NULL THEN
+                RAISE EXCEPTION 'The note no longer exists; reload before saving' USING ERRCODE = '40001';
+            END IF;
+            INSERT INTO public.daily_updates(id, student_id, update_date, note_text, status, created_by_user_id, updated_by_user_id)
+            VALUES(gen_random_uuid(), p_student_id, p_update_date, p_note_text,
+                CASE WHEN p_share THEN 'shared' ELSE 'draft' END, p_teacher_user_id, p_teacher_user_id)
+            RETURNING * INTO v_result;
+        END IF;
+        RETURN v_result;
+    END;
+    $$;
+
+    CREATE OR REPLACE FUNCTION public.portal_teacher_students(
+        p_teacher_user_id uuid, p_update_date date DEFAULT (timezone('Africa/Johannesburg', CURRENT_TIMESTAMP))::date)
+    RETURNS TABLE(student_id uuid, first_name text, last_name text, update_id uuid, status text, version integer)
+    LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = pg_catalog, public AS $$
+    BEGIN
+        IF NOT public.portal_teacher_is_ready(p_teacher_user_id) THEN
+            RAISE EXCEPTION 'Configured teacher account required' USING ERRCODE = '42501';
+        END IF;
+        RETURN QUERY
+        SELECT s.id, s.first_name::text, s.last_name::text, d.id,
+            coalesce(d.status, 'not_started')::text, d.version
+        FROM public.students s LEFT JOIN public.daily_updates d ON d.student_id = s.id AND d.update_date = p_update_date
+        WHERE EXISTS (SELECT 1 FROM public.student_teachers st WHERE st.student_id = s.id AND st.teacher_user_id = p_teacher_user_id) AND s.is_active
+        ORDER BY s.last_name, s.first_name, s.id;
+    END;
+    $$;
+
+    -- Retain history; parent access follows the current South African calendar year.
+    CREATE OR REPLACE FUNCTION public.portal_parent_updates(
+        p_parent_user_id uuid, p_student_id uuid DEFAULT NULL, p_limit integer DEFAULT 50, p_offset integer DEFAULT 0)
+    RETURNS TABLE(update_id uuid, student_id uuid, student_first_name text, student_last_name text,
+        update_date date, note_text text, teacher_name text, shared_at timestamptz, updated_at timestamptz, edited_by_name text)
+    LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = pg_catalog, public AS $$
+    BEGIN
+        IF NOT public.portal_user_has_role(p_parent_user_id, 'Parent') OR NOT public.portal_user_is_ready(p_parent_user_id) THEN
+            RAISE EXCEPTION 'Configured parent account required' USING ERRCODE = '42501';
+        END IF;
+        IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100 OR p_offset IS NULL OR p_offset < 0 THEN
+            RAISE EXCEPTION 'Invalid feed pagination' USING ERRCODE = '22023';
+        END IF;
+        IF p_student_id IS NOT NULL AND NOT EXISTS (
+            SELECT 1 FROM public.parent_students ps JOIN public.students s ON s.id = ps.student_id AND s.is_active WHERE ps.parent_user_id = p_parent_user_id AND ps.student_id = p_student_id
+        ) THEN RAISE EXCEPTION 'Student access denied' USING ERRCODE = '42501'; END IF;
+        RETURN QUERY
+        SELECT d.id, s.id, s.first_name::text, s.last_name::text, d.update_date, d.note_text,
+            (u.first_name || ' ' || u.last_name)::text, d.shared_at, d.updated_at,
+            CASE WHEN d.updated_at > d.shared_at THEN (editor.first_name || ' ' || editor.last_name)::text ELSE NULL END
+        FROM public.daily_updates d
+        JOIN public.students s ON s.id = d.student_id
+        JOIN public.parent_students ps ON ps.student_id = s.id AND ps.parent_user_id = p_parent_user_id
+        JOIN public.users u ON u.id = d.created_by_user_id
+        JOIN public.users editor ON editor.id = d.updated_by_user_id
+        WHERE s.is_active AND d.status = 'shared' AND d.release_at IS NOT NULL AND d.release_at <= CURRENT_TIMESTAMP
+            AND d.update_date >= make_date(extract(year FROM timezone('Africa/Johannesburg', CURRENT_TIMESTAMP))::integer, 1, 1)
+            AND d.update_date < make_date(extract(year FROM timezone('Africa/Johannesburg', CURRENT_TIMESTAMP))::integer + 1, 1, 1)
+            AND (p_student_id IS NULL OR s.id = p_student_id)
+        ORDER BY d.update_date DESC, d.shared_at DESC, d.id LIMIT p_limit OFFSET p_offset;
+    END;
+    $$;
+
+    REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
+
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019080654_SharedTeachersAndDailyRelease') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261019080654_SharedTeachersAndDailyRelease', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019085712_DailyCommunicationDetails') THEN
+    DO $knowledgevine_target$
+    BEGIN
+        IF current_database() NOT IN ('knowledgevine_local', 'knowledgevine', 'knowledgevine_live') THEN
+            RAISE EXCEPTION 'KnowledgeVine database target required' USING ERRCODE = '28000';
+        END IF;
+    END $knowledgevine_target$;
+
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019085712_DailyCommunicationDetails') THEN
+    ALTER TABLE daily_updates DROP CONSTRAINT ck_daily_updates_note;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019085712_DailyCommunicationDetails') THEN
+    ALTER TABLE daily_updates ADD breakfast character varying(16);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019085712_DailyCommunicationDetails') THEN
+    ALTER TABLE daily_updates ADD changes_visits integer;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019085712_DailyCommunicationDetails') THEN
+    ALTER TABLE daily_updates ADD lunch character varying(16);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019085712_DailyCommunicationDetails') THEN
+    ALTER TABLE daily_updates ADD mood_other character varying(120) NOT NULL DEFAULT '';
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019085712_DailyCommunicationDetails') THEN
+    ALTER TABLE daily_updates ADD moods text[] NOT NULL DEFAULT (ARRAY[]::text[]);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019085712_DailyCommunicationDetails') THEN
+    ALTER TABLE daily_updates ADD nap_end character varying(5);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019085712_DailyCommunicationDetails') THEN
+    ALTER TABLE daily_updates ADD nap_start character varying(5);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019085712_DailyCommunicationDetails') THEN
+    ALTER TABLE daily_updates ADD nap_status character varying(16);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019085712_DailyCommunicationDetails') THEN
+    ALTER TABLE daily_updates ADD potty_checks text[] NOT NULL DEFAULT (ARRAY[]::text[]);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019085712_DailyCommunicationDetails') THEN
+    ALTER TABLE daily_updates ADD potty_notes character varying(300) NOT NULL DEFAULT '';
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019085712_DailyCommunicationDetails') THEN
+    ALTER TABLE daily_updates ADD snack character varying(16);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019085712_DailyCommunicationDetails') THEN
+    ALTER TABLE daily_updates ADD CONSTRAINT ck_daily_updates_care CHECK (cardinality(potty_checks)<=4 AND coalesce(array_ndims(potty_checks),1)=1
+    AND potty_checks <@ ARRAY['dry','wet','bm','toilet']::text[] AND array_position(potty_checks,NULL) IS NULL
+    AND (changes_visits IS NULL OR changes_visits BETWEEN 0 AND 99)
+    AND char_length(potty_notes)<=300
+    AND (breakfast IS NULL OR breakfast IN ('all','some','little_none'))
+    AND (snack IS NULL OR snack IN ('all','some','little_none'))
+    AND (lunch IS NULL OR lunch IN ('all','some','little_none'))
+    AND cardinality(moods)<=5 AND coalesce(array_ndims(moods),1)=1
+    AND moods <@ ARRAY['happy','calm','tired','upset','other']::text[] AND array_position(moods,NULL) IS NULL
+    AND char_length(mood_other)<=120 AND ('other'=ANY(moods) OR mood_other !~ '[^[:space:]]')
+    AND (nap_status IS NULL OR nap_status IN ('no_nap','slept'))
+    AND (nap_start IS NULL OR nap_start ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$')
+    AND (nap_end IS NULL OR nap_end ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$')
+    AND (nap_status IS NOT DISTINCT FROM 'slept' OR (nap_start IS NULL AND nap_end IS NULL))
+    AND (nap_start IS NULL OR nap_end IS NULL OR nap_end>nap_start)
+    AND (status='draft' OR ((nap_start IS NULL)=(nap_end IS NULL))));
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019085712_DailyCommunicationDetails') THEN
+    ALTER TABLE daily_updates ADD CONSTRAINT ck_daily_updates_note CHECK (char_length(note_text) <= 2000 AND (status = 'draft' OR note_text ~ '[^[:space:]]' OR cardinality(potty_checks)>0 OR changes_visits IS NOT NULL OR potty_notes ~ '[^[:space:]]' OR breakfast IS NOT NULL OR snack IS NOT NULL OR lunch IS NOT NULL OR cardinality(moods)>0 OR nap_status IS NOT NULL));
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261019085712_DailyCommunicationDetails') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261019085712_DailyCommunicationDetails', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261020051201_WeeklyParentReminder') THEN
+    DO $knowledgevine_target$
+    BEGIN
+        IF current_database() NOT IN ('knowledgevine_local', 'knowledgevine', 'knowledgevine_live') THEN
+            RAISE EXCEPTION 'KnowledgeVine database target required' USING ERRCODE = '28000';
+        END IF;
+    END $knowledgevine_target$;
+
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261020051201_WeeklyParentReminder') THEN
+    CREATE TABLE weekly_reminders (
+        id uuid NOT NULL,
+        week_start date NOT NULL,
+        title character varying(120) NOT NULL,
+        message character varying(1000) NOT NULL,
+        created_by_user_id uuid NOT NULL,
+        updated_by_user_id uuid NOT NULL,
+        posted_at timestamp with time zone NOT NULL,
+        updated_at timestamp with time zone NOT NULL,
+        removed_at timestamp with time zone,
+        version integer NOT NULL DEFAULT 1,
+        CONSTRAINT "PK_weekly_reminders" PRIMARY KEY (id),
+        CONSTRAINT ck_weekly_reminders_audit CHECK (version>0 AND updated_at>=posted_at AND (removed_at IS NULL OR (removed_at>=posted_at AND removed_at<=updated_at))),
+        CONSTRAINT ck_weekly_reminders_content CHECK (title ~ '[^[:space:]]' AND message ~ '[^[:space:]]'),
+        CONSTRAINT ck_weekly_reminders_week CHECK (extract(isodow FROM week_start)=1 AND week_start=(date_trunc('week', timezone('Africa/Johannesburg', posted_at)))::date),
+        CONSTRAINT "FK_weekly_reminders_users_created_by_user_id" FOREIGN KEY (created_by_user_id) REFERENCES users (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_weekly_reminders_users_updated_by_user_id" FOREIGN KEY (updated_by_user_id) REFERENCES users (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261020051201_WeeklyParentReminder') THEN
+    CREATE INDEX "IX_weekly_reminders_created_by_user_id" ON weekly_reminders (created_by_user_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261020051201_WeeklyParentReminder') THEN
+    CREATE INDEX "IX_weekly_reminders_updated_by_user_id" ON weekly_reminders (updated_by_user_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261020051201_WeeklyParentReminder') THEN
+    CREATE UNIQUE INDEX "IX_weekly_reminders_week_start" ON weekly_reminders (week_start);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261020051201_WeeklyParentReminder') THEN
+    -- Weekly reminder writes use the server clock and retain their original author/time.
+    CREATE FUNCTION public.portal_check_weekly_reminder()
+    RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public AS $$
+    DECLARE v_now timestamptz := clock_timestamp();
+    BEGIN
+        PERFORM 1 FROM public.users WHERE id=NEW.updated_by_user_id FOR SHARE;
+        IF NOT public.portal_user_has_role(NEW.updated_by_user_id, 'Admin') OR NOT public.portal_user_is_ready(NEW.updated_by_user_id) THEN
+            RAISE EXCEPTION 'Only an active configured admin can publish reminders' USING ERRCODE='42501';
+        END IF;
+        IF NEW.week_start <> date_trunc('week', timezone('Africa/Johannesburg', v_now))::date THEN
+            RAISE EXCEPTION 'Only the current school week can be changed' USING ERRCODE='23514';
+        END IF;
+        IF TG_OP='INSERT' THEN
+            NEW.created_by_user_id := NEW.updated_by_user_id;
+            NEW.posted_at := v_now;
+            NEW.version := 1;
+        ELSE
+            IF NEW.id IS DISTINCT FROM OLD.id OR NEW.week_start IS DISTINCT FROM OLD.week_start
+               OR NEW.created_by_user_id IS DISTINCT FROM OLD.created_by_user_id OR NEW.posted_at IS DISTINCT FROM OLD.posted_at THEN
+                RAISE EXCEPTION 'A reminder cannot be moved or its original author/time changed' USING ERRCODE='23514';
+            END IF;
+            NEW.version := OLD.version+1;
+        END IF;
+        NEW.updated_at := v_now;
+        IF NEW.removed_at IS NOT NULL THEN
+            IF TG_OP='UPDATE' AND OLD.removed_at IS NOT NULL THEN NEW.removed_at := OLD.removed_at;
+            ELSE NEW.removed_at := v_now; END IF;
+        END IF;
+        RETURN NEW;
+    END;
+    $$;
+    CREATE TRIGGER weekly_reminders_check_write BEFORE INSERT OR UPDATE ON public.weekly_reminders
+    FOR EACH ROW EXECUTE FUNCTION public.portal_check_weekly_reminder();
+
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261020051201_WeeklyParentReminder') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261020051201_WeeklyParentReminder', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261020073848_AdminDailyUpdateReview') THEN
+    DO $knowledgevine_target$
+    BEGIN
+        IF current_database() NOT IN ('knowledgevine_local', 'knowledgevine', 'knowledgevine_live') THEN
+            RAISE EXCEPTION 'KnowledgeVine database target required' USING ERRCODE = '28000';
+        END IF;
+    END $knowledgevine_target$;
+
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261020073848_AdminDailyUpdateReview') THEN
+    ALTER TABLE daily_updates DROP CONSTRAINT ck_daily_updates_release_at;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261020073848_AdminDailyUpdateReview') THEN
+    ALTER TABLE daily_updates DROP CONSTRAINT ck_daily_updates_shared_at;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261020073848_AdminDailyUpdateReview') THEN
+    ALTER TABLE daily_updates ADD publication_epoch integer NOT NULL DEFAULT 1;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261020073848_AdminDailyUpdateReview') THEN
+    CREATE TABLE daily_update_revisions (
+        id uuid NOT NULL,
+        daily_update_id uuid NOT NULL,
+        source_version integer NOT NULL,
+        publication_epoch integer NOT NULL,
+        content_json jsonb NOT NULL,
+        submitted_by_user_id uuid NOT NULL,
+        submitted_at timestamp with time zone NOT NULL,
+        earliest_release_at timestamp with time zone NOT NULL,
+        decision character varying(24) NOT NULL,
+        reviewed_by_user_id uuid,
+        reviewed_at timestamp with time zone,
+        release_at timestamp with time zone,
+        feedback character varying(500) NOT NULL,
+        version integer NOT NULL DEFAULT 1,
+        is_baseline boolean NOT NULL,
+        CONSTRAINT "PK_daily_update_revisions" PRIMARY KEY (id),
+        CONSTRAINT ck_note_revision_audit CHECK (source_version>0 AND publication_epoch>0 AND version>0 AND jsonb_typeof(content_json)='object' AND ((decision='pending' AND reviewed_at IS NULL AND reviewed_by_user_id IS NULL AND release_at IS NULL AND feedback='') OR (decision='legacy' AND is_baseline AND reviewed_at IS NULL AND reviewed_by_user_id IS NULL AND release_at>=earliest_release_at AND feedback='') OR (decision IN ('approved','changes_requested') AND reviewed_at>=submitted_at AND reviewed_by_user_id IS NOT NULL AND ((decision='approved' AND release_at>=reviewed_at AND release_at>=earliest_release_at AND feedback='') OR (decision='changes_requested' AND release_at IS NULL AND feedback ~ '[^[:space:]]'))))),
+        CONSTRAINT ck_note_revision_decision CHECK (decision IN ('pending','approved','changes_requested','legacy')),
+        CONSTRAINT "FK_daily_update_revisions_daily_updates_daily_update_id" FOREIGN KEY (daily_update_id) REFERENCES daily_updates (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_daily_update_revisions_users_reviewed_by_user_id" FOREIGN KEY (reviewed_by_user_id) REFERENCES users (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_daily_update_revisions_users_submitted_by_user_id" FOREIGN KEY (submitted_by_user_id) REFERENCES users (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261020073848_AdminDailyUpdateReview') THEN
+    ALTER TABLE daily_updates ADD CONSTRAINT ck_daily_updates_release_at CHECK ((shared_at IS NULL AND release_at IS NULL) OR (shared_at IS NOT NULL AND release_at IS NOT NULL AND release_at >= shared_at));
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261020073848_AdminDailyUpdateReview') THEN
+    ALTER TABLE daily_updates ADD CONSTRAINT ck_daily_updates_shared_at CHECK (status = 'draft' OR shared_at IS NOT NULL);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261020073848_AdminDailyUpdateReview') THEN
+    CREATE UNIQUE INDEX "IX_daily_update_revisions_daily_update_id_source_version" ON daily_update_revisions (daily_update_id, source_version);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261020073848_AdminDailyUpdateReview') THEN
+    CREATE INDEX "IX_daily_update_revisions_reviewed_by_user_id" ON daily_update_revisions (reviewed_by_user_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261020073848_AdminDailyUpdateReview') THEN
+    CREATE INDEX "IX_daily_update_revisions_submitted_by_user_id" ON daily_update_revisions (submitted_by_user_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261020073848_AdminDailyUpdateReview') THEN
+    INSERT INTO public.daily_update_revisions(id,daily_update_id,source_version,publication_epoch,content_json,
+        submitted_by_user_id,submitted_at,earliest_release_at,decision,release_at,feedback,version,is_baseline)
+    SELECT gen_random_uuid(),n.id,n.version,n.publication_epoch,to_jsonb(n),n.updated_by_user_id,n.updated_at,n.release_at,
+        CASE WHEN n.release_at<=CURRENT_TIMESTAMP THEN 'legacy' ELSE 'pending' END,
+        CASE WHEN n.release_at<=CURRENT_TIMESTAMP THEN n.release_at ELSE NULL END,'',1,true
+    FROM public.daily_updates n WHERE n.status='shared';
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261020073848_AdminDailyUpdateReview') THEN
+    -- Approval gates both the API and SQL parent feed. Snapshot content is immutable.
+    CREATE OR REPLACE FUNCTION public.portal_check_daily_update()
+    RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public AS $$
+    DECLARE v_actor uuid; v_now timestamptz := clock_timestamp();
+    BEGIN
+        IF TG_OP='INSERT' THEN
+            v_actor:=NEW.created_by_user_id; NEW.updated_by_user_id:=v_actor;
+            NEW.created_at:=v_now; NEW.version:=1; NEW.publication_epoch:=1;
+            NEW.shared_at:=NULL; NEW.release_at:=NULL;
+        ELSE
+            v_actor:=NEW.updated_by_user_id;
+            IF NEW.student_id IS DISTINCT FROM OLD.student_id OR NEW.update_date IS DISTINCT FROM OLD.update_date
+                OR NEW.created_by_user_id IS DISTINCT FROM OLD.created_by_user_id THEN
+                RAISE EXCEPTION 'A daily note cannot be moved' USING ERRCODE='23514';
+            END IF;
+            NEW.created_at:=OLD.created_at; NEW.version:=OLD.version+1;
+            NEW.shared_at:=OLD.shared_at; NEW.release_at:=OLD.release_at;
+            -- Before first publication, every saved change holds all earlier approvals.
+            -- Once an approved snapshot is available, keep it during correction review.
+            IF EXISTS(SELECT 1 FROM public.daily_update_revisions r WHERE r.daily_update_id=OLD.id
+                AND r.publication_epoch=OLD.publication_epoch AND r.decision IN ('approved','legacy') AND r.release_at<=v_now) THEN
+                NEW.publication_epoch:=OLD.publication_epoch;
+            ELSE NEW.publication_epoch:=OLD.publication_epoch+1; END IF;
+        END IF;
+        PERFORM 1 FROM public.students WHERE id=NEW.student_id AND is_active FOR SHARE;
+        IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM public.student_teachers WHERE student_id=NEW.student_id AND teacher_user_id=v_actor)
+            OR NOT public.portal_teacher_is_ready(v_actor) THEN
+            RAISE EXCEPTION 'Only an active assigned teacher can write this note' USING ERRCODE='42501';
+        END IF;
+        NEW.updated_at:=v_now;
+        IF NEW.status='shared' AND NEW.shared_at IS NULL THEN
+            NEW.shared_at:=v_now; NEW.release_at:=public.portal_note_release_at(v_now);
+        END IF;
+        RETURN NEW;
+    END;
+    $$;
+
+    CREATE FUNCTION public.portal_capture_daily_submission()
+    RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public AS $$
+    BEGIN
+        IF NEW.status='shared' THEN
+            INSERT INTO public.daily_update_revisions(id,daily_update_id,source_version,publication_epoch,content_json,
+                submitted_by_user_id,submitted_at,earliest_release_at,decision,feedback,version,is_baseline)
+            VALUES(gen_random_uuid(),NEW.id,NEW.version,NEW.publication_epoch,to_jsonb(NEW),NEW.updated_by_user_id,
+                NEW.updated_at,NEW.release_at,'pending','',1,false);
+        END IF;
+        RETURN NULL;
+    END;
+    $$;
+    CREATE TRIGGER daily_updates_capture_submission AFTER INSERT OR UPDATE ON public.daily_updates
+    FOR EACH ROW EXECUTE FUNCTION public.portal_capture_daily_submission();
+
+    CREATE FUNCTION public.portal_check_note_review()
+    RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public AS $$
+    DECLARE v_note public.daily_updates%ROWTYPE; v_now timestamptz:=clock_timestamp();
+    BEGIN
+        IF TG_OP='DELETE' THEN RAISE EXCEPTION 'Retain submission and review history' USING ERRCODE='23514'; END IF;
+        IF TG_OP='INSERT' THEN
+            SELECT * INTO v_note FROM public.daily_updates WHERE id=NEW.daily_update_id;
+            IF pg_trigger_depth()<2 OR NOT FOUND OR NEW.content_json IS DISTINCT FROM to_jsonb(v_note)
+                OR NEW.source_version<>v_note.version OR NEW.publication_epoch<>v_note.publication_epoch
+                OR NEW.submitted_by_user_id<>v_note.updated_by_user_id OR NEW.submitted_at<>v_note.updated_at
+                OR NEW.earliest_release_at IS DISTINCT FROM v_note.release_at
+                OR NEW.decision<>'pending' OR NEW.reviewed_at IS NOT NULL OR NEW.reviewed_by_user_id IS NOT NULL
+                OR NEW.release_at IS NOT NULL OR NEW.feedback<>'' OR NEW.version<>1 OR NEW.is_baseline THEN
+                RAISE EXCEPTION 'Submissions are captured by the note trigger only' USING ERRCODE='42501';
+            END IF;
+            RETURN NEW;
+        END IF;
+        IF NEW.id IS DISTINCT FROM OLD.id OR NEW.daily_update_id IS DISTINCT FROM OLD.daily_update_id
+            OR NEW.source_version IS DISTINCT FROM OLD.source_version OR NEW.publication_epoch IS DISTINCT FROM OLD.publication_epoch
+            OR NEW.content_json IS DISTINCT FROM OLD.content_json OR NEW.submitted_by_user_id IS DISTINCT FROM OLD.submitted_by_user_id
+            OR NEW.submitted_at IS DISTINCT FROM OLD.submitted_at OR NEW.earliest_release_at IS DISTINCT FROM OLD.earliest_release_at
+            OR NEW.is_baseline IS DISTINCT FROM OLD.is_baseline THEN
+            RAISE EXCEPTION 'Submitted content and original metadata are immutable' USING ERRCODE='23514';
+        END IF;
+        PERFORM 1 FROM public.users WHERE id=NEW.reviewed_by_user_id FOR SHARE;
+        IF NOT public.portal_user_has_role(NEW.reviewed_by_user_id,'Admin') OR NOT public.portal_user_is_ready(NEW.reviewed_by_user_id) THEN
+            RAISE EXCEPTION 'Active configured admin required' USING ERRCODE='42501';
+        END IF;
+        -- Serialize decisions with teacher saves and enrollment changes.
+        PERFORM 1 FROM public.students s JOIN public.daily_updates n ON n.student_id=s.id
+            WHERE n.id=NEW.daily_update_id AND s.is_active FOR UPDATE OF s;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Student is no longer enrolled' USING ERRCODE='42501'; END IF;
+        SELECT * INTO v_note FROM public.daily_updates WHERE id=NEW.daily_update_id;
+        IF OLD.decision<>'pending' OR v_note.version<>OLD.source_version OR v_note.status<>'shared'
+            OR v_note.publication_epoch<>OLD.publication_epoch THEN
+            RAISE EXCEPTION 'This submission changed or was already reviewed' USING ERRCODE='40001';
+        END IF;
+        IF NEW.decision NOT IN ('approved','changes_requested') OR char_length(NEW.feedback)>500
+            OR (NEW.decision='changes_requested' AND NEW.feedback !~ '[^[:space:]]') THEN
+            RAISE EXCEPTION 'Choose approval or explain the requested changes' USING ERRCODE='23514';
+        END IF;
+        NEW.reviewed_at:=v_now; NEW.version:=OLD.version+1;
+        NEW.release_at:=CASE WHEN NEW.decision='approved' THEN greatest(v_now,NEW.earliest_release_at) ELSE NULL END;
+        NEW.feedback:=CASE WHEN NEW.decision='approved' THEN '' ELSE btrim(NEW.feedback) END;
+        RETURN NEW;
+    END;
+    $$;
+    CREATE TRIGGER daily_update_revisions_check_write BEFORE INSERT OR UPDATE OR DELETE ON public.daily_update_revisions
+    FOR EACH ROW EXECUTE FUNCTION public.portal_check_note_review();
+
+    CREATE OR REPLACE FUNCTION public.portal_save_daily_update(
+        p_teacher_user_id uuid, p_student_id uuid, p_update_date date, p_note_text text,
+        p_share boolean DEFAULT false, p_expected_version integer DEFAULT NULL)
+    RETURNS public.daily_updates LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public AS $$
+    DECLARE
+        v_student public.students%ROWTYPE;
+        v_note public.daily_updates%ROWTYPE;
+        v_result public.daily_updates%ROWTYPE;
+    BEGIN
+        IF p_update_date IS NULL OR p_note_text IS NULL OR p_share IS NULL THEN
+            RAISE EXCEPTION 'A school date, note text and share choice are required' USING ERRCODE = '22023';
+        END IF;
+        PERFORM 1 FROM public.users WHERE id = p_teacher_user_id FOR SHARE;
+        SELECT * INTO v_student FROM public.students WHERE id = p_student_id FOR UPDATE;
+        IF NOT FOUND OR NOT v_student.is_active OR NOT EXISTS (SELECT 1 FROM public.student_teachers st WHERE st.student_id = p_student_id AND st.teacher_user_id = p_teacher_user_id)
+           OR NOT public.portal_teacher_is_ready(p_teacher_user_id) THEN
+            RAISE EXCEPTION 'Only the active assigned teacher can write this note' USING ERRCODE = '42501';
+        END IF;
+        SELECT * INTO v_note FROM public.daily_updates
+        WHERE student_id = p_student_id AND update_date = p_update_date FOR UPDATE;
+        IF FOUND THEN
+            IF p_expected_version IS NULL OR p_expected_version <> v_note.version THEN
+                RAISE EXCEPTION 'The note changed; reload before saving' USING ERRCODE = '40001';
+            END IF;
+            UPDATE public.daily_updates SET note_text = p_note_text,
+                status = CASE WHEN p_share THEN 'shared' ELSE 'draft' END,
+                updated_by_user_id = p_teacher_user_id
+            WHERE id = v_note.id RETURNING * INTO v_result;
+        ELSE
+            IF p_expected_version IS NOT NULL THEN
+                RAISE EXCEPTION 'The note no longer exists; reload before saving' USING ERRCODE = '40001';
+            END IF;
+            INSERT INTO public.daily_updates(id, student_id, update_date, note_text, status, created_by_user_id, updated_by_user_id)
+            VALUES(gen_random_uuid(), p_student_id, p_update_date, p_note_text,
+                CASE WHEN p_share THEN 'shared' ELSE 'draft' END, p_teacher_user_id, p_teacher_user_id)
+            RETURNING * INTO v_result;
+        END IF;
+        RETURN v_result;
+    END;
+    $$;
+
+    CREATE OR REPLACE FUNCTION public.portal_parent_updates(
+        p_parent_user_id uuid, p_student_id uuid DEFAULT NULL, p_limit integer DEFAULT 50, p_offset integer DEFAULT 0)
+    RETURNS TABLE(update_id uuid, student_id uuid, student_first_name text, student_last_name text,
+        update_date date, note_text text, teacher_name text, shared_at timestamptz, updated_at timestamptz, edited_by_name text)
+    LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = pg_catalog, public AS $$
+    BEGIN
+        IF NOT public.portal_user_has_role(p_parent_user_id, 'Parent') OR NOT public.portal_user_is_ready(p_parent_user_id) THEN
+            RAISE EXCEPTION 'Configured parent account required' USING ERRCODE = '42501';
+        END IF;
+        IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100 OR p_offset IS NULL OR p_offset < 0 THEN
+            RAISE EXCEPTION 'Invalid feed pagination' USING ERRCODE = '22023';
+        END IF;
+        IF p_student_id IS NOT NULL AND NOT EXISTS (
+            SELECT 1 FROM public.parent_students ps JOIN public.students s ON s.id = ps.student_id AND s.is_active WHERE ps.parent_user_id = p_parent_user_id AND ps.student_id = p_student_id
+        ) THEN RAISE EXCEPTION 'Student access denied' USING ERRCODE = '42501'; END IF;
+        RETURN QUERY
+        SELECT d.id, s.id, s.first_name::text, s.last_name::text, d.update_date, (r.content_json->>'note_text')::text,
+            (u.first_name || ' ' || u.last_name)::text, (SELECT min(r0.release_at) FROM public.daily_update_revisions r0 WHERE r0.daily_update_id=d.id AND r0.publication_epoch=r.publication_epoch AND r0.decision IN ('approved','legacy') AND r0.release_at<=CURRENT_TIMESTAMP), (r.content_json->>'updated_at')::timestamptz,
+            CASE WHEN (r.decision='legacy' AND (r.content_json->>'updated_at')::timestamptz>r.release_at) OR r.source_version > (SELECT min(r0.source_version) FROM public.daily_update_revisions r0 WHERE r0.daily_update_id=d.id AND r0.publication_epoch=r.publication_epoch AND r0.decision IN ('approved','legacy')) THEN (editor.first_name || ' ' || editor.last_name)::text ELSE NULL END
+        FROM public.daily_updates d
+        JOIN LATERAL (SELECT * FROM public.daily_update_revisions x WHERE x.daily_update_id=d.id
+            AND x.publication_epoch=d.publication_epoch AND x.decision IN ('approved','legacy') AND x.release_at<=CURRENT_TIMESTAMP
+            ORDER BY x.source_version DESC LIMIT 1) r ON true
+        JOIN public.students s ON s.id = d.student_id
+        JOIN public.parent_students ps ON ps.student_id = s.id AND ps.parent_user_id = p_parent_user_id
+        JOIN public.users u ON u.id = d.created_by_user_id
+        JOIN public.users editor ON editor.id = (r.content_json->>'updated_by_user_id')::uuid
+        WHERE s.is_active
+            AND d.update_date >= make_date(extract(year FROM timezone('Africa/Johannesburg', CURRENT_TIMESTAMP))::integer, 1, 1)
+            AND d.update_date < make_date(extract(year FROM timezone('Africa/Johannesburg', CURRENT_TIMESTAMP))::integer + 1, 1, 1)
+            AND (p_student_id IS NULL OR s.id = p_student_id)
+        ORDER BY d.update_date DESC, d.shared_at DESC, d.id LIMIT p_limit OFFSET p_offset;
+    END;
+    $$;
+    REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
+
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261020073848_AdminDailyUpdateReview') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261020073848_AdminDailyUpdateReview', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261021161606_ParentPortalAgreement') THEN
+    CREATE TABLE portal_agreements (
+        id uuid NOT NULL,
+        user_id uuid NOT NULL,
+        terms_version character varying(64) NOT NULL,
+        terms_sha256 character varying(64) NOT NULL,
+        terms_text text NOT NULL,
+        privacy_version character varying(64) NOT NULL,
+        privacy_sha256 character varying(64) NOT NULL,
+        privacy_text text NOT NULL,
+        accepted_at timestamp with time zone NOT NULL DEFAULT (clock_timestamp()),
+        CONSTRAINT "PK_portal_agreements" PRIMARY KEY (id),
+        CONSTRAINT ck_portal_agreement_documents CHECK (terms_version ~ '[^[:space:]]' AND privacy_version ~ '[^[:space:]]' AND terms_sha256 ~ '^[0-9a-f]{64}$' AND privacy_sha256 ~ '^[0-9a-f]{64}$' AND char_length(terms_text)>0 AND char_length(privacy_text)>0),
+        CONSTRAINT "FK_portal_agreements_users_user_id" FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261021161606_ParentPortalAgreement') THEN
+    CREATE UNIQUE INDEX "IX_portal_agreements_user_id_terms_version_privacy_version" ON portal_agreements (user_id, terms_version, privacy_version);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261021161606_ParentPortalAgreement') THEN
+    -- Normal application writes may append evidence but cannot rewrite or erase it.
+    -- Authorised retention operations require a separately reviewed owner-level procedure.
+    CREATE FUNCTION public.portal_protect_agreement() RETURNS trigger
+    LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+    BEGIN
+        RAISE EXCEPTION 'Portal acceptance evidence cannot be changed by ordinary application operations.' USING ERRCODE='23514';
+    END;
+    $$;
+    CREATE TRIGGER protect_portal_agreement BEFORE UPDATE OR DELETE ON public.portal_agreements
+    FOR EACH ROW EXECUTE FUNCTION public.portal_protect_agreement();
+    REVOKE ALL ON public.portal_agreements FROM PUBLIC;
+    REVOKE EXECUTE ON FUNCTION public.portal_protect_agreement() FROM PUBLIC;
+    GRANT SELECT, INSERT ON public.portal_agreements TO knowledgevine_app;
+    REVOKE UPDATE, DELETE ON public.portal_agreements FROM knowledgevine_app;
+
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261021161606_ParentPortalAgreement') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261021161606_ParentPortalAgreement', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261022120856_ParentTeacherMessages') THEN
+    CREATE TABLE parent_notes (
+        id uuid NOT NULL,
+        student_id uuid NOT NULL,
+        parent_user_id uuid NOT NULL,
+        message character varying(500) NOT NULL,
+        target_date date NOT NULL,
+        sent_at timestamp with time zone NOT NULL,
+        reviewed_by_user_id uuid,
+        reviewed_at timestamp with time zone,
+        cancelled_at timestamp with time zone,
+        version integer NOT NULL DEFAULT 1,
+        CONSTRAINT "PK_parent_notes" PRIMARY KEY (id),
+        CONSTRAINT ck_parent_notes_message CHECK (char_length(message) BETWEEN 1 AND 500 AND message ~ '[^[:space:]]'),
+        CONSTRAINT ck_parent_notes_state CHECK (version>0 AND ((reviewed_at IS NULL AND reviewed_by_user_id IS NULL) OR (reviewed_at>=sent_at AND reviewed_by_user_id IS NOT NULL AND cancelled_at IS NULL)) AND (cancelled_at IS NULL OR cancelled_at>=sent_at)),
+        CONSTRAINT "FK_parent_notes_students_student_id" FOREIGN KEY (student_id) REFERENCES students (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_parent_notes_users_parent_user_id" FOREIGN KEY (parent_user_id) REFERENCES users (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_parent_notes_users_reviewed_by_user_id" FOREIGN KEY (reviewed_by_user_id) REFERENCES users (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261022120856_ParentTeacherMessages') THEN
+    CREATE INDEX "IX_parent_notes_parent_user_id_sent_at" ON parent_notes (parent_user_id, sent_at);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261022120856_ParentTeacherMessages') THEN
+    CREATE INDEX "IX_parent_notes_reviewed_by_user_id" ON parent_notes (reviewed_by_user_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261022120856_ParentTeacherMessages') THEN
+    CREATE INDEX "IX_parent_notes_student_id_target_date" ON parent_notes (student_id, target_date);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261022120856_ParentTeacherMessages') THEN
+    -- Incoming parent messages are separate from teacher reports and their release rules.
+    CREATE FUNCTION public.portal_parent_note_target(p_now timestamptz)
+    RETURNS date LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog,public AS $$
+    DECLARE v_date date := timezone('Africa/Johannesburg',p_now)::date+1;
+    BEGIN
+        WHILE extract(isodow FROM v_date)>5 LOOP v_date:=v_date+1; END LOOP;
+        RETURN v_date;
+    END;
+    $$;
+    CREATE FUNCTION public.portal_check_parent_note()
+    RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
+    DECLARE v_now timestamptz:=clock_timestamp(); v_actor uuid;
+    BEGIN
+        IF TG_OP='DELETE' THEN
+            RAISE EXCEPTION 'Retain parent message history' USING ERRCODE='23514';
+        END IF;
+        IF TG_OP='INSERT' THEN v_actor:=NEW.parent_user_id;
+        ELSIF NEW.cancelled_at IS NOT NULL THEN v_actor:=OLD.parent_user_id;
+        ELSE v_actor:=NEW.reviewed_by_user_id; END IF;
+        PERFORM 1 FROM public.users WHERE id=v_actor FOR SHARE;
+        PERFORM 1 FROM public.students WHERE id=NEW.student_id AND is_active FOR SHARE;
+        IF NOT FOUND OR NOT public.portal_user_is_ready(v_actor) THEN
+            RAISE EXCEPTION 'Active account and enrolled student required' USING ERRCODE='42501';
+        END IF;
+        IF TG_OP='INSERT' OR NEW.cancelled_at IS NOT NULL THEN
+            IF NOT public.portal_user_has_role(v_actor,'Parent') THEN
+                RAISE EXCEPTION 'Linked parent required' USING ERRCODE='42501';
+            END IF;
+            PERFORM 1 FROM public.parent_students WHERE parent_user_id=v_actor AND student_id=NEW.student_id FOR SHARE;
+            IF NOT FOUND THEN RAISE EXCEPTION 'Linked parent required' USING ERRCODE='42501'; END IF;
+        ELSE
+            IF NOT public.portal_teacher_is_ready(v_actor) THEN
+                RAISE EXCEPTION 'Assigned teacher required' USING ERRCODE='42501';
+            END IF;
+            PERFORM 1 FROM public.student_teachers WHERE teacher_user_id=v_actor AND student_id=NEW.student_id FOR SHARE;
+            IF NOT FOUND THEN RAISE EXCEPTION 'Assigned teacher required' USING ERRCODE='42501'; END IF;
+        END IF;
+        IF TG_OP='INSERT' THEN
+            NEW.target_date:=public.portal_parent_note_target(v_now); NEW.sent_at:=v_now; NEW.version:=1;
+            IF NEW.reviewed_at IS NOT NULL OR NEW.reviewed_by_user_id IS NOT NULL OR NEW.cancelled_at IS NOT NULL THEN
+                RAISE EXCEPTION 'New notes must be unreviewed' USING ERRCODE='23514';
+            END IF;
+        ELSE
+            IF NEW.id<>OLD.id OR NEW.student_id<>OLD.student_id OR NEW.parent_user_id<>OLD.parent_user_id
+               OR NEW.message<>OLD.message OR NEW.target_date<>OLD.target_date OR NEW.sent_at<>OLD.sent_at
+               OR OLD.reviewed_at IS NOT NULL OR OLD.cancelled_at IS NOT NULL THEN
+                RAISE EXCEPTION 'Message and final decisions are immutable' USING ERRCODE='23514';
+            END IF;
+            IF NEW.cancelled_at IS NOT NULL THEN
+                IF NEW.reviewed_at IS NOT NULL OR NEW.reviewed_by_user_id IS NOT NULL THEN
+                    RAISE EXCEPTION 'Reviewed messages cannot be cancelled' USING ERRCODE='23514';
+                END IF;
+                NEW.cancelled_at:=v_now;
+            ELSE
+                IF NEW.reviewed_by_user_id IS NULL OR NEW.reviewed_at IS NULL
+                   OR OLD.target_date>timezone('Africa/Johannesburg',v_now)::date THEN
+                    RAISE EXCEPTION 'Only due messages can be reviewed' USING ERRCODE='23514';
+                END IF;
+                NEW.reviewed_at:=v_now;
+            END IF;
+            NEW.version:=OLD.version+1;
+        END IF;
+        RETURN NEW;
+    END;
+    $$;
+    CREATE TRIGGER parent_notes_check_write BEFORE INSERT OR UPDATE OR DELETE ON public.parent_notes
+    FOR EACH ROW EXECUTE FUNCTION public.portal_check_parent_note();
+    REVOKE ALL ON public.parent_notes FROM PUBLIC;
+    GRANT SELECT,INSERT,UPDATE ON public.parent_notes TO knowledgevine_app;
+    REVOKE DELETE ON public.parent_notes FROM knowledgevine_app;
+    REVOKE ALL ON FUNCTION public.portal_parent_note_target(timestamptz),public.portal_check_parent_note() FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.portal_parent_note_target(timestamptz),public.portal_check_parent_note() TO knowledgevine_app;
+
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261022120856_ParentTeacherMessages') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261022120856_ParentTeacherMessages', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261027183138_WeeklyPortalPhotos') THEN
+    CREATE TABLE photo_permissions (
+        student_id uuid NOT NULL,
+        family_allowed boolean NOT NULL,
+        group_allowed boolean NOT NULL,
+        evidence character varying(500) NOT NULL,
+        recorded_by_user_id uuid NOT NULL,
+        recorded_at timestamp with time zone NOT NULL,
+        version integer NOT NULL DEFAULT 1,
+        CONSTRAINT "PK_photo_permissions" PRIMARY KEY (student_id),
+        CONSTRAINT ck_photo_permission CHECK (version>0 AND char_length(evidence) BETWEEN 1 AND 500 AND evidence ~ '[^[:space:]]'),
+        CONSTRAINT "FK_photo_permissions_students_student_id" FOREIGN KEY (student_id) REFERENCES students (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_photo_permissions_users_recorded_by_user_id" FOREIGN KEY (recorded_by_user_id) REFERENCES users (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261027183138_WeeklyPortalPhotos') THEN
+    CREATE TABLE photo_posts (
+        id uuid NOT NULL,
+        teacher_user_id uuid NOT NULL,
+        updated_by_user_id uuid NOT NULL,
+        audience character varying(16) NOT NULL,
+        student_id uuid,
+        subject_ids uuid[] NOT NULL,
+        audience_ids uuid[] NOT NULL,
+        caption character varying(300) NOT NULL,
+        status character varying(24) NOT NULL,
+        version integer NOT NULL DEFAULT 1,
+        week_start date NOT NULL,
+        created_at timestamp with time zone NOT NULL,
+        expires_at timestamp with time zone NOT NULL,
+        submitted_at timestamp with time zone,
+        earliest_release_at timestamp with time zone,
+        release_at timestamp with time zone,
+        reviewed_by_user_id uuid,
+        reviewed_at timestamp with time zone,
+        feedback character varying(500) NOT NULL,
+        CONSTRAINT "PK_photo_posts" PRIMARY KEY (id),
+        CONSTRAINT ck_photo_post_audience CHECK ((audience='individual' AND student_id IS NOT NULL) OR (audience='group' AND student_id IS NULL)),
+        CONSTRAINT ck_photo_post_status CHECK (status IN ('draft','pending','changes_requested','approved','withdrawn') AND version>0 AND char_length(caption)<=300 AND char_length(feedback)<=500 AND cardinality(subject_ids)<=20 AND cardinality(audience_ids)<=200 AND array_position(subject_ids,NULL) IS NULL AND array_position(audience_ids,NULL) IS NULL),
+        CONSTRAINT "FK_photo_posts_students_student_id" FOREIGN KEY (student_id) REFERENCES students (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_photo_posts_users_reviewed_by_user_id" FOREIGN KEY (reviewed_by_user_id) REFERENCES users (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_photo_posts_users_teacher_user_id" FOREIGN KEY (teacher_user_id) REFERENCES users (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_photo_posts_users_updated_by_user_id" FOREIGN KEY (updated_by_user_id) REFERENCES users (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261027183138_WeeklyPortalPhotos') THEN
+    CREATE TABLE photo_assets (
+        id uuid NOT NULL,
+        post_id uuid NOT NULL,
+        created_at timestamp with time zone NOT NULL,
+        expires_at timestamp with time zone NOT NULL,
+        upload_sha256 character varying(64) NOT NULL,
+        width integer NOT NULL,
+        height integer NOT NULL,
+        bytes bigint NOT NULL,
+        removed_at timestamp with time zone,
+        deleted_at timestamp with time zone,
+        cleanup_error character varying(100) NOT NULL,
+        CONSTRAINT "PK_photo_assets" PRIMARY KEY (id),
+        CONSTRAINT ck_photo_asset CHECK (width>0 AND height>0 AND width<=2560 AND height<=2560 AND bytes>0 AND upload_sha256 ~ '^[0-9a-f]{64}$'),
+        CONSTRAINT "FK_photo_assets_photo_posts_post_id" FOREIGN KEY (post_id) REFERENCES photo_posts (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261027183138_WeeklyPortalPhotos') THEN
+    CREATE TABLE photo_events (
+        id uuid NOT NULL,
+        post_id uuid,
+        student_id uuid,
+        actor_id uuid NOT NULL,
+        at timestamp with time zone NOT NULL DEFAULT (clock_timestamp()),
+        kind character varying(32) NOT NULL,
+        content_json jsonb NOT NULL,
+        CONSTRAINT "PK_photo_events" PRIMARY KEY (id),
+        CONSTRAINT "FK_photo_events_photo_posts_post_id" FOREIGN KEY (post_id) REFERENCES photo_posts (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_photo_events_students_student_id" FOREIGN KEY (student_id) REFERENCES students (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_photo_events_users_actor_id" FOREIGN KEY (actor_id) REFERENCES users (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261027183138_WeeklyPortalPhotos') THEN
+    CREATE INDEX "IX_photo_assets_expires_at" ON photo_assets (expires_at);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261027183138_WeeklyPortalPhotos') THEN
+    CREATE INDEX "IX_photo_assets_post_id" ON photo_assets (post_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261027183138_WeeklyPortalPhotos') THEN
+    CREATE INDEX "IX_photo_events_actor_id" ON photo_events (actor_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261027183138_WeeklyPortalPhotos') THEN
+    CREATE INDEX "IX_photo_events_post_id" ON photo_events (post_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261027183138_WeeklyPortalPhotos') THEN
+    CREATE INDEX "IX_photo_events_student_id" ON photo_events (student_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261027183138_WeeklyPortalPhotos') THEN
+    CREATE INDEX "IX_photo_permissions_recorded_by_user_id" ON photo_permissions (recorded_by_user_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261027183138_WeeklyPortalPhotos') THEN
+    CREATE INDEX "IX_photo_posts_expires_at" ON photo_posts (expires_at);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261027183138_WeeklyPortalPhotos') THEN
+    CREATE INDEX "IX_photo_posts_reviewed_by_user_id" ON photo_posts (reviewed_by_user_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261027183138_WeeklyPortalPhotos') THEN
+    CREATE INDEX "IX_photo_posts_student_id" ON photo_posts (student_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261027183138_WeeklyPortalPhotos') THEN
+    CREATE INDEX "IX_photo_posts_teacher_user_id_week_start" ON photo_posts (teacher_user_id, week_start);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261027183138_WeeklyPortalPhotos') THEN
+    CREATE INDEX "IX_photo_posts_updated_by_user_id" ON photo_posts (updated_by_user_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261027183138_WeeklyPortalPhotos') THEN
+    -- Private weekly photos. All clock/audience decisions are enforced in the school database.
+    CREATE FUNCTION public.portal_photo_permissions_ok(p_subjects uuid[], p_group boolean)
+    RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,public AS $$
+     SELECT cardinality(p_subjects)>0 AND NOT EXISTS(SELECT 1 FROM unnest(p_subjects) x(id)
+     LEFT JOIN public.students s ON s.id=x.id LEFT JOIN public.photo_permissions p ON p.student_id=s.id
+     WHERE s.id IS NULL OR NOT s.is_active OR NOT coalesce(CASE WHEN p_group THEN p.group_allowed ELSE p.family_allowed END,false));
+    $$;
+    CREATE FUNCTION public.portal_photo_permission_write() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
+    BEGIN
+     IF TG_OP='DELETE' THEN RAISE EXCEPTION 'Retain photo permission audit' USING ERRCODE='23514';END IF;
+     IF NOT public.portal_user_is_ready(NEW.recorded_by_user_id) OR NOT public.portal_user_has_role(NEW.recorded_by_user_id,'Admin') THEN RAISE EXCEPTION 'Administrator required' USING ERRCODE='42501';END IF;
+     IF TG_OP='UPDATE' AND NEW.student_id<>OLD.student_id THEN RAISE EXCEPTION 'Student is immutable';END IF;
+     NEW.recorded_at:=clock_timestamp();NEW.version:=CASE WHEN TG_OP='INSERT' THEN 1 ELSE OLD.version+1 END;RETURN NEW;
+    END;
+    $$;
+    CREATE FUNCTION public.portal_photo_post_write() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
+    DECLARE v_now timestamptz:=clock_timestamp();v_admin boolean;v_count int;
+    BEGIN
+     IF TG_OP='DELETE' THEN RAISE EXCEPTION 'Retain photo audit' USING ERRCODE='23514';END IF;
+     v_admin:=public.portal_user_is_ready(NEW.updated_by_user_id) AND public.portal_user_has_role(NEW.updated_by_user_id,'Admin');
+     IF TG_OP='INSERT' THEN
+      IF NEW.updated_by_user_id<>NEW.teacher_user_id OR NOT public.portal_teacher_is_ready(NEW.teacher_user_id) OR NEW.status<>'draft' THEN RAISE EXCEPTION 'Teacher draft required' USING ERRCODE='42501';END IF;
+      NEW.created_at:=v_now;NEW.week_start:=date_trunc('week',timezone('Africa/Johannesburg',v_now))::date;
+      NEW.expires_at:=timezone('Africa/Johannesburg',(NEW.week_start+7)::timestamp);NEW.version:=1;
+      NEW.audience_ids:=ARRAY[]::uuid[];NEW.submitted_at:=NULL;NEW.earliest_release_at:=NULL;NEW.release_at:=NULL;NEW.reviewed_at:=NULL;NEW.reviewed_by_user_id:=NULL;NEW.feedback:='';
+     ELSE
+      IF NEW.id<>OLD.id OR NEW.teacher_user_id<>OLD.teacher_user_id OR NEW.created_at<>OLD.created_at OR NEW.week_start<>OLD.week_start OR NEW.expires_at<>OLD.expires_at THEN RAISE EXCEPTION 'Immutable photo identity' USING ERRCODE='23514';END IF;
+      IF v_now>=OLD.expires_at THEN RAISE EXCEPTION 'Photo week expired' USING ERRCODE='23514';END IF;
+      IF NEW.status='withdrawn' AND OLD.status<>'withdrawn' THEN
+       IF NOT v_admin AND (NEW.updated_by_user_id<>OLD.teacher_user_id OR OLD.status NOT IN ('draft','changes_requested','pending')) THEN RAISE EXCEPTION 'Administrator withdrawal required' USING ERRCODE='42501';END IF;
+      ELSIF OLD.status='pending' AND NEW.status IN ('approved','changes_requested') THEN
+       IF NOT v_admin THEN RAISE EXCEPTION 'Administrator review required' USING ERRCODE='42501';END IF;
+       IF NEW.caption<>OLD.caption OR NEW.audience<>OLD.audience OR NEW.student_id IS DISTINCT FROM OLD.student_id OR NEW.subject_ids<>OLD.subject_ids THEN RAISE EXCEPTION 'Review exact submitted content' USING ERRCODE='23514';END IF;
+       NEW.reviewed_by_user_id:=NEW.updated_by_user_id;NEW.reviewed_at:=v_now;
+       IF NEW.status='approved' THEN
+        IF NOT public.portal_photo_permissions_ok(OLD.subject_ids,OLD.audience='group') THEN RAISE EXCEPTION 'Photo permissions missing or changed' USING ERRCODE='42501';END IF;
+        NEW.release_at:=greatest(v_now,OLD.earliest_release_at);
+        IF NEW.release_at>=OLD.expires_at THEN RAISE EXCEPTION 'Photo release outside week' USING ERRCODE='23514';END IF;
+        IF OLD.audience='individual' THEN NEW.audience_ids:=ARRAY[OLD.student_id];
+        ELSE SELECT coalesce(array_agg(id ORDER BY id),ARRAY[]::uuid[]) INTO NEW.audience_ids FROM public.students WHERE is_active;END IF;
+        NEW.feedback:='';
+       ELSE
+        IF NEW.feedback !~ '[^[:space:]]' THEN RAISE EXCEPTION 'Explain changes requested' USING ERRCODE='23514';END IF;NEW.release_at:=NULL;
+       END IF;
+      ELSIF OLD.status IN ('draft','changes_requested') AND NEW.status IN ('draft','pending') THEN
+       IF NEW.updated_by_user_id<>OLD.teacher_user_id OR NOT public.portal_teacher_is_ready(NEW.updated_by_user_id) THEN RAISE EXCEPTION 'Uploading teacher required' USING ERRCODE='42501';END IF;
+       NEW.submitted_at:=NULL;NEW.earliest_release_at:=NULL;NEW.release_at:=NULL;NEW.reviewed_by_user_id:=NULL;NEW.reviewed_at:=NULL;NEW.feedback:='';NEW.audience_ids:=ARRAY[]::uuid[];
+       IF NEW.status='pending' THEN
+        SELECT count(*) INTO v_count FROM public.photo_assets WHERE post_id=NEW.id AND removed_at IS NULL AND deleted_at IS NULL;
+        IF v_count NOT BETWEEN 1 AND 5 OR NOT public.portal_photo_permissions_ok(NEW.subject_ids,NEW.audience='group') THEN RAISE EXCEPTION 'Ready photos and recorded permissions required' USING ERRCODE='23514';END IF;
+        NEW.submitted_at:=v_now;NEW.earliest_release_at:=greatest(v_now,timezone('Africa/Johannesburg',timezone('Africa/Johannesburg',v_now)::date+time '16:00'));
+       END IF;
+      ELSE RAISE EXCEPTION 'Photo post cannot be changed in this state' USING ERRCODE='23514';END IF;
+      IF NEW.status NOT IN ('approved','changes_requested') AND (NEW.caption<>OLD.caption OR NEW.audience<>OLD.audience OR NEW.student_id IS DISTINCT FROM OLD.student_id OR NEW.subject_ids<>OLD.subject_ids) AND OLD.status NOT IN ('draft','changes_requested') THEN RAISE EXCEPTION 'Submitted content is immutable' USING ERRCODE='23514';END IF;
+      NEW.version:=OLD.version+1;
+     END IF;
+     IF TG_OP='INSERT' OR NEW.status IN ('draft','pending') THEN
+      IF (NEW.audience='individual' AND (NEW.subject_ids<>ARRAY[NEW.student_id] OR NEW.student_id IS NULL)) OR (NEW.audience='group' AND cardinality(NEW.subject_ids)=0) THEN RAISE EXCEPTION 'Identify visible children' USING ERRCODE='23514';END IF;
+      IF EXISTS(SELECT 1 FROM unnest(NEW.subject_ids) x(id) WHERE NOT EXISTS(SELECT 1 FROM public.student_teachers t JOIN public.students s ON s.id=t.student_id WHERE t.student_id=x.id AND t.teacher_user_id=NEW.teacher_user_id AND s.is_active)) THEN RAISE EXCEPTION 'Current assigned students only' USING ERRCODE='42501';END IF;
+     END IF;
+     RETURN NEW;
+    END;
+    $$;
+    CREATE FUNCTION public.portal_photo_asset_write() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
+    DECLARE p public.photo_posts;v_now timestamptz:=clock_timestamp();
+    BEGIN
+     IF TG_OP='DELETE' THEN RAISE EXCEPTION 'Retain file deletion evidence' USING ERRCODE='23514';END IF;
+     SELECT * INTO p FROM public.photo_posts WHERE id=NEW.post_id FOR UPDATE;
+     IF TG_OP='INSERT' THEN
+      IF p.status NOT IN ('draft','changes_requested') OR p.expires_at<=v_now THEN RAISE EXCEPTION 'Editable unexpired draft required' USING ERRCODE='23514';END IF;
+      IF (SELECT count(*) FROM public.photo_assets WHERE post_id=p.id AND removed_at IS NULL)>=5 OR (SELECT count(*) FROM public.photo_assets WHERE post_id=p.id)>=25 THEN RAISE EXCEPTION 'Photo upload limit reached' USING ERRCODE='23514';END IF;
+      NEW.created_at:=v_now;NEW.expires_at:=p.expires_at;NEW.deleted_at:=NULL;NEW.removed_at:=NULL;
+     ELSE
+      IF NEW.id<>OLD.id OR NEW.post_id<>OLD.post_id OR NEW.created_at<>OLD.created_at OR NEW.expires_at<>OLD.expires_at OR NEW.upload_sha256<>OLD.upload_sha256 OR NEW.width<>OLD.width OR NEW.height<>OLD.height OR NEW.bytes<>OLD.bytes THEN RAISE EXCEPTION 'Immutable photo file' USING ERRCODE='23514';END IF;
+      IF NEW.removed_at IS DISTINCT FROM OLD.removed_at THEN
+       IF OLD.removed_at IS NOT NULL OR p.status NOT IN ('draft','changes_requested') THEN RAISE EXCEPTION 'Cannot remove submitted photo' USING ERRCODE='23514';END IF;NEW.removed_at:=v_now;
+      END IF;
+      IF NEW.deleted_at IS DISTINCT FROM OLD.deleted_at THEN
+       IF OLD.deleted_at IS NOT NULL OR NOT (OLD.removed_at IS NOT NULL OR p.status='withdrawn' OR OLD.expires_at<=v_now OR (p.status IN ('draft','changes_requested') AND p.created_at+interval '24 hours'<=v_now)) THEN RAISE EXCEPTION 'Photo deletion is not due' USING ERRCODE='23514';END IF;NEW.deleted_at:=v_now;
+      END IF;
+     END IF;RETURN NEW;
+    END;
+    $$;
+    CREATE FUNCTION public.portal_photo_event_write() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
+    BEGIN
+     IF TG_OP<>'INSERT' THEN RAISE EXCEPTION 'Append-only photo evidence' USING ERRCODE='23514';END IF;
+     NEW.at:=clock_timestamp();RETURN NEW;
+    END;
+    $$;
+    CREATE TRIGGER photo_permission_write BEFORE INSERT OR UPDATE OR DELETE ON public.photo_permissions FOR EACH ROW EXECUTE FUNCTION public.portal_photo_permission_write();
+    CREATE TRIGGER photo_post_write BEFORE INSERT OR UPDATE OR DELETE ON public.photo_posts FOR EACH ROW EXECUTE FUNCTION public.portal_photo_post_write();
+    CREATE TRIGGER photo_asset_write BEFORE INSERT OR UPDATE OR DELETE ON public.photo_assets FOR EACH ROW EXECUTE FUNCTION public.portal_photo_asset_write();
+    CREATE TRIGGER photo_event_write BEFORE INSERT OR UPDATE OR DELETE ON public.photo_events FOR EACH ROW EXECUTE FUNCTION public.portal_photo_event_write();
+    REVOKE ALL ON public.photo_posts,public.photo_assets,public.photo_permissions,public.photo_events FROM PUBLIC;
+    GRANT SELECT,INSERT,UPDATE ON public.photo_posts,public.photo_assets,public.photo_permissions TO knowledgevine_app;
+    GRANT SELECT,INSERT ON public.photo_events TO knowledgevine_app;
+    REVOKE DELETE ON public.photo_posts,public.photo_assets,public.photo_permissions FROM knowledgevine_app;
+    REVOKE UPDATE,DELETE ON public.photo_events FROM knowledgevine_app;
+    REVOKE ALL ON FUNCTION public.portal_photo_permissions_ok(uuid[],boolean),public.portal_photo_permission_write(),public.portal_photo_post_write(),public.portal_photo_asset_write(),public.portal_photo_event_write() FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION public.portal_photo_permissions_ok(uuid[],boolean),public.portal_photo_permission_write(),public.portal_photo_post_write(),public.portal_photo_asset_write(),public.portal_photo_event_write() TO knowledgevine_app;
+
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261027183138_WeeklyPortalPhotos') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261027183138_WeeklyPortalPhotos', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261101075038_AdminNameCorrections') THEN
+    CREATE TABLE profile_changes (
+        id uuid NOT NULL,
+        actor_user_id uuid NOT NULL,
+        user_id uuid,
+        student_id uuid,
+        before_first_name character varying(100) NOT NULL,
+        before_last_name character varying(100) NOT NULL,
+        after_first_name character varying(100) NOT NULL,
+        after_last_name character varying(100) NOT NULL,
+        changed_at timestamp with time zone NOT NULL DEFAULT (clock_timestamp()),
+        CONSTRAINT "PK_profile_changes" PRIMARY KEY (id),
+        CONSTRAINT ck_profile_change_names CHECK (before_first_name ~ '[^[:space:]]' AND before_last_name ~ '[^[:space:]]' AND after_first_name ~ '[^[:space:]]' AND after_last_name ~ '[^[:space:]]' AND (before_first_name <> after_first_name OR before_last_name <> after_last_name)),
+        CONSTRAINT ck_profile_change_target CHECK ((user_id IS NOT NULL) <> (student_id IS NOT NULL)),
+        CONSTRAINT "FK_profile_changes_students_student_id" FOREIGN KEY (student_id) REFERENCES students (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_profile_changes_users_actor_user_id" FOREIGN KEY (actor_user_id) REFERENCES users (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_profile_changes_users_user_id" FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261101075038_AdminNameCorrections') THEN
+    CREATE INDEX "IX_profile_changes_actor_user_id" ON profile_changes (actor_user_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261101075038_AdminNameCorrections') THEN
+    CREATE INDEX "IX_profile_changes_student_id" ON profile_changes (student_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261101075038_AdminNameCorrections') THEN
+    CREATE INDEX "IX_profile_changes_user_id" ON profile_changes (user_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261101075038_AdminNameCorrections') THEN
+    -- Append-only history for administrator name corrections. No existing records are rewritten.
+    CREATE FUNCTION public.portal_check_profile_change() RETURNS trigger
+    LANGUAGE plpgsql AS $$
+    DECLARE current_first text; current_last text;
+    BEGIN
+        IF TG_OP <> 'INSERT' THEN
+            RAISE EXCEPTION 'Retain profile correction history' USING ERRCODE='23514';
+        END IF;
+        IF NOT public.portal_user_has_role(NEW.actor_user_id, 'Admin') THEN
+            RAISE EXCEPTION 'An active administrator must record name corrections' USING ERRCODE='23514';
+        END IF;
+        IF NEW.user_id IS NOT NULL THEN
+            SELECT first_name,last_name INTO current_first,current_last FROM public.users WHERE id=NEW.user_id;
+        ELSE
+            SELECT first_name,last_name INTO current_first,current_last FROM public.students WHERE id=NEW.student_id;
+        END IF;
+        IF current_first IS DISTINCT FROM NEW.after_first_name OR current_last IS DISTINCT FROM NEW.after_last_name THEN
+            RAISE EXCEPTION 'Profile correction must match the saved name' USING ERRCODE='23514';
+        END IF;
+        NEW.changed_at := clock_timestamp();
+        RETURN NEW;
+    END;
+    $$;
+    CREATE TRIGGER check_profile_change BEFORE INSERT OR UPDATE OR DELETE ON public.profile_changes
+    FOR EACH ROW EXECUTE FUNCTION public.portal_check_profile_change();
+
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261101075038_AdminNameCorrections') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261101075038_AdminNameCorrections', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261101172329_TeacherWorkingCopies') THEN
+    CREATE TABLE daily_update_working_copies (
+        id uuid NOT NULL,
+        student_id uuid NOT NULL,
+        update_date date NOT NULL,
+        state character varying(16) NOT NULL,
+        note_text text NOT NULL,
+        care_json jsonb NOT NULL,
+        base_note_version integer,
+        version integer NOT NULL DEFAULT 1,
+        created_by_user_id uuid NOT NULL,
+        updated_by_user_id uuid NOT NULL,
+        created_at timestamp with time zone NOT NULL,
+        updated_at timestamp with time zone NOT NULL,
+        last_request_id uuid NOT NULL,
+        last_request_hash character varying(64) NOT NULL,
+        submitted_note_version integer,
+        CONSTRAINT "PK_daily_update_working_copies" PRIMARY KEY (id),
+        CONSTRAINT ck_working_copy_content CHECK (char_length(note_text)<=2000 AND jsonb_typeof(care_json)='object' AND state IN ('active','submitted','discarded') AND (state='active' OR (note_text='' AND care_json='{}'::jsonb))),
+        CONSTRAINT ck_working_copy_version CHECK (version>0 AND (base_note_version IS NULL OR base_note_version>0) AND (submitted_note_version IS NULL OR submitted_note_version>0) AND last_request_hash ~ '^[0-9a-f]{64}$'),
+        CONSTRAINT "FK_daily_update_working_copies_students_student_id" FOREIGN KEY (student_id) REFERENCES students (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_daily_update_working_copies_users_created_by_user_id" FOREIGN KEY (created_by_user_id) REFERENCES users (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_daily_update_working_copies_users_updated_by_user_id" FOREIGN KEY (updated_by_user_id) REFERENCES users (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261101172329_TeacherWorkingCopies') THEN
+    CREATE INDEX "IX_daily_update_working_copies_created_by_user_id" ON daily_update_working_copies (created_by_user_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261101172329_TeacherWorkingCopies') THEN
+    CREATE UNIQUE INDEX "IX_daily_update_working_copies_student_id_update_date" ON daily_update_working_copies (student_id, update_date);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261101172329_TeacherWorkingCopies') THEN
+    CREATE INDEX "IX_daily_update_working_copies_updated_by_user_id" ON daily_update_working_copies (updated_by_user_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261101172329_TeacherWorkingCopies') THEN
+    -- Preserve old saved drafts without rewriting a daily note, approval or release.
+    INSERT INTO public.daily_update_working_copies(id,student_id,update_date,state,note_text,care_json,
+        base_note_version,version,created_by_user_id,updated_by_user_id,created_at,updated_at,last_request_id,last_request_hash)
+    SELECT gen_random_uuid(),student_id,update_date,'active',note_text,
+        jsonb_build_object('potty',potty_checks,'changesVisits',changes_visits,'pottyNotes',potty_notes,
+        'breakfast',breakfast,'snack',snack,'lunch',lunch,'moods',moods,'moodOther',mood_other,
+        'nap',nap_status,'napStart',nap_start,'napEnd',nap_end),version,1,
+        created_by_user_id,updated_by_user_id,created_at,updated_at,gen_random_uuid(),repeat('0',64)
+    FROM public.daily_updates WHERE status='draft';
+
+    CREATE FUNCTION public.portal_check_working_copy() RETURNS trigger
+    LANGUAGE plpgsql AS $$
+    BEGIN
+        IF TG_OP='DELETE' THEN RAISE EXCEPTION 'Retain the draft generation; discard its content instead' USING ERRCODE='23514'; END IF;
+        IF NOT public.portal_teacher_is_ready(NEW.updated_by_user_id)
+            OR NOT EXISTS(SELECT 1 FROM public.students WHERE id=NEW.student_id AND is_active)
+            OR NOT EXISTS(SELECT 1 FROM public.student_teachers WHERE student_id=NEW.student_id AND teacher_user_id=NEW.updated_by_user_id)
+        THEN RAISE EXCEPTION 'An active assigned teacher is required' USING ERRCODE='42501'; END IF;
+        IF TG_OP='UPDATE' THEN
+            IF NEW.id<>OLD.id OR NEW.student_id<>OLD.student_id OR NEW.update_date<>OLD.update_date OR NEW.created_by_user_id<>OLD.created_by_user_id
+            THEN RAISE EXCEPTION 'The working copy cannot be moved' USING ERRCODE='23514'; END IF;
+            NEW.created_at:=OLD.created_at;NEW.version:=OLD.version+1;
+        ELSE NEW.created_at:=clock_timestamp();NEW.version:=1; END IF;
+        NEW.updated_at:=clock_timestamp();RETURN NEW;
+    END;
+    $$;
+    CREATE TRIGGER check_working_copy BEFORE INSERT OR UPDATE OR DELETE ON public.daily_update_working_copies
+    FOR EACH ROW EXECUTE FUNCTION public.portal_check_working_copy();
+
+    CREATE FUNCTION public.portal_protect_working_copy() RETURNS trigger
+    LANGUAGE plpgsql AS $$
+    BEGIN
+        IF EXISTS(SELECT 1 FROM public.daily_update_working_copies WHERE student_id=NEW.student_id AND update_date=NEW.update_date AND state='active')
+        THEN RAISE EXCEPTION 'Use the current working copy and its version' USING ERRCODE='40001'; END IF;
+        RETURN NEW;
+    END;
+    $$;
+    CREATE TRIGGER protect_working_copy BEFORE INSERT OR UPDATE ON public.daily_updates
+    FOR EACH ROW EXECUTE FUNCTION public.portal_protect_working_copy();
+
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261101172329_TeacherWorkingCopies') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261101172329_TeacherWorkingCopies', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261101173823_ParentUpdateNotifications') THEN
+    CREATE TABLE notification_outbox (
+        id uuid NOT NULL,
+        user_id uuid NOT NULL,
+        school_date date NOT NULL,
+        state character varying(16) NOT NULL,
+        created_at timestamp with time zone NOT NULL,
+        next_attempt_at timestamp with time zone NOT NULL,
+        expires_at timestamp with time zone NOT NULL,
+        lease_id uuid,
+        lease_until timestamp with time zone,
+        finished_at timestamp with time zone,
+        CONSTRAINT "PK_notification_outbox" PRIMARY KEY (id),
+        CONSTRAINT ck_notification_outbox_state CHECK (state IN ('pending','processing','sent','preview','uncertain','failed','suppressed')),
+        CONSTRAINT ck_notification_outbox_time CHECK (expires_at>created_at AND (lease_until IS NULL)=(lease_id IS NULL)),
+        CONSTRAINT "FK_notification_outbox_users_user_id" FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261101173823_ParentUpdateNotifications') THEN
+    CREATE TABLE parent_notification_preferences (
+        user_id uuid NOT NULL,
+        push_enabled boolean NOT NULL,
+        email_fallback_enabled boolean NOT NULL,
+        enabled_at timestamp with time zone NOT NULL,
+        updated_at timestamp with time zone NOT NULL,
+        version integer NOT NULL,
+        CONSTRAINT "PK_parent_notification_preferences" PRIMARY KEY (user_id),
+        CONSTRAINT ck_notification_preference_version CHECK (version>0 AND updated_at>=enabled_at),
+        CONSTRAINT "FK_parent_notification_preferences_users_user_id" FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261101173823_ParentUpdateNotifications') THEN
+    CREATE TABLE push_subscriptions (
+        id uuid NOT NULL,
+        user_id uuid NOT NULL,
+        endpoint_hash character varying(64) NOT NULL,
+        protected_subscription text NOT NULL,
+        key_id character varying(64) NOT NULL,
+        created_at timestamp with time zone NOT NULL,
+        revoked_at timestamp with time zone,
+        CONSTRAINT "PK_push_subscriptions" PRIMARY KEY (id),
+        CONSTRAINT ck_push_subscription CHECK (endpoint_hash ~ '^[0-9a-f]{64}$' AND char_length(protected_subscription)>0 AND char_length(key_id)>0 AND (revoked_at IS NULL OR revoked_at>=created_at)),
+        CONSTRAINT "FK_push_subscriptions_users_user_id" FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261101173823_ParentUpdateNotifications') THEN
+    CREATE TABLE notification_deliveries (
+        id uuid NOT NULL,
+        outbox_id uuid NOT NULL,
+        channel character varying(8) NOT NULL,
+        target_key character varying(40) NOT NULL,
+        state character varying(16) NOT NULL,
+        attempts integer NOT NULL,
+        updated_at timestamp with time zone NOT NULL,
+        error_code character varying(40) NOT NULL,
+        CONSTRAINT "PK_notification_deliveries" PRIMARY KEY (id),
+        CONSTRAINT ck_notification_delivery_attempts CHECK (attempts BETWEEN 0 AND 4 AND channel IN ('push','email')),
+        CONSTRAINT ck_notification_delivery_state CHECK (state IN ('pending','attempting','sent','preview','uncertain','failed','retry','gone','suppressed')),
+        CONSTRAINT "FK_notification_deliveries_notification_outbox_outbox_id" FOREIGN KEY (outbox_id) REFERENCES notification_outbox (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261101173823_ParentUpdateNotifications') THEN
+    CREATE UNIQUE INDEX "IX_notification_deliveries_outbox_id_channel_target_key" ON notification_deliveries (outbox_id, channel, target_key);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261101173823_ParentUpdateNotifications') THEN
+    CREATE INDEX "IX_notification_outbox_state_next_attempt_at" ON notification_outbox (state, next_attempt_at);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261101173823_ParentUpdateNotifications') THEN
+    CREATE UNIQUE INDEX "IX_notification_outbox_user_id_school_date" ON notification_outbox (user_id, school_date);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261101173823_ParentUpdateNotifications') THEN
+    CREATE UNIQUE INDEX "IX_push_subscriptions_endpoint_hash" ON push_subscriptions (endpoint_hash);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261101173823_ParentUpdateNotifications') THEN
+    CREATE INDEX "IX_push_subscriptions_user_id_revoked_at" ON push_subscriptions (user_id, revoked_at);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261101173823_ParentUpdateNotifications') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261101173823_ParentUpdateNotifications', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261123105511_StudentReportCards') THEN
+    DO $knowledgevine_target$
+    BEGIN
+        IF current_database() NOT IN ('knowledgevine_local', 'knowledgevine', 'knowledgevine_live') THEN
+            RAISE EXCEPTION 'KnowledgeVine database target required' USING ERRCODE = '28000';
+        END IF;
+    END $knowledgevine_target$;
+
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261123105511_StudentReportCards') THEN
+    CREATE TABLE student_report_cards (
+        id uuid NOT NULL,
+        student_id uuid NOT NULL,
+        title character varying(120) NOT NULL,
+        academic_year integer NOT NULL,
+        term integer NOT NULL,
+        status character varying(16) NOT NULL,
+        original_filename character varying(180) NOT NULL,
+        byte_size bigint NOT NULL,
+        sha256 character varying(64) NOT NULL,
+        page_count integer NOT NULL,
+        uploaded_by_user_id uuid NOT NULL,
+        action_by_user_id uuid,
+        published_by_user_id uuid,
+        uploaded_at timestamp with time zone NOT NULL,
+        published_at timestamp with time zone,
+        first_published_at timestamp with time zone,
+        expires_at timestamp with time zone NOT NULL,
+        replaces_report_id uuid,
+        withdrawn_at timestamp with time zone,
+        deleted_at timestamp with time zone,
+        cleanup_last_attempt_at timestamp with time zone,
+        cleanup_error character varying(160) NOT NULL,
+        version integer NOT NULL DEFAULT 1,
+        CONSTRAINT "PK_student_report_cards" PRIMARY KEY (id),
+        CONSTRAINT ck_report_content CHECK (char_length(title) BETWEEN 1 AND 120 AND title ~ '[^[:space:]]' AND academic_year BETWEEN 2000 AND 2100 AND term BETWEEN 1 AND 4 AND byte_size BETWEEN 1 AND 10485760 AND page_count BETWEEN 1 AND 50 AND sha256 ~ '^[0-9a-f]{64}$' AND version>0),
+        CONSTRAINT ck_report_state CHECK (status IN ('draft','published','withdrawn','expired') AND expires_at>uploaded_at AND ((published_at IS NULL AND first_published_at IS NULL AND published_by_user_id IS NULL) OR (published_at IS NOT NULL AND first_published_at IS NOT NULL AND published_by_user_id IS NOT NULL AND first_published_at<=published_at AND expires_at=first_published_at+interval '30 days')) AND (status<>'published' OR published_at IS NOT NULL) AND (status<>'withdrawn' OR withdrawn_at IS NOT NULL) AND (deleted_at IS NULL OR (status IN ('withdrawn','expired') AND cleanup_last_attempt_at IS NOT NULL))),
+        CONSTRAINT "FK_student_report_cards_student_report_cards_replaces_report_id" FOREIGN KEY (replaces_report_id) REFERENCES student_report_cards (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_student_report_cards_students_student_id" FOREIGN KEY (student_id) REFERENCES students (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_student_report_cards_users_action_by_user_id" FOREIGN KEY (action_by_user_id) REFERENCES users (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_student_report_cards_users_published_by_user_id" FOREIGN KEY (published_by_user_id) REFERENCES users (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_student_report_cards_users_uploaded_by_user_id" FOREIGN KEY (uploaded_by_user_id) REFERENCES users (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261123105511_StudentReportCards') THEN
+    CREATE TABLE student_report_card_events (
+        id uuid NOT NULL,
+        report_card_id uuid NOT NULL,
+        actor_user_id uuid,
+        kind character varying(24) NOT NULL,
+        occurred_at timestamp with time zone NOT NULL,
+        source_version integer NOT NULL,
+        CONSTRAINT "PK_student_report_card_events" PRIMARY KEY (id),
+        CONSTRAINT ck_report_event CHECK (kind IN ('uploaded','published','withdrawn','replaced','title_changed','expired','deleted','cleanup_failed') AND source_version>0),
+        CONSTRAINT "FK_student_report_card_events_student_report_cards_report_card~" FOREIGN KEY (report_card_id) REFERENCES student_report_cards (id) ON DELETE RESTRICT,
+        CONSTRAINT "FK_student_report_card_events_users_actor_user_id" FOREIGN KEY (actor_user_id) REFERENCES users (id) ON DELETE RESTRICT
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261123105511_StudentReportCards') THEN
+    CREATE INDEX "IX_student_report_card_events_actor_user_id" ON student_report_card_events (actor_user_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261123105511_StudentReportCards') THEN
+    CREATE INDEX "IX_student_report_card_events_report_card_id_occurred_at" ON student_report_card_events (report_card_id, occurred_at);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261123105511_StudentReportCards') THEN
+    CREATE INDEX "IX_student_report_cards_action_by_user_id" ON student_report_cards (action_by_user_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261123105511_StudentReportCards') THEN
+    CREATE INDEX "IX_student_report_cards_expires_at" ON student_report_cards (expires_at);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261123105511_StudentReportCards') THEN
+    CREATE INDEX "IX_student_report_cards_published_by_user_id" ON student_report_cards (published_by_user_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261123105511_StudentReportCards') THEN
+    CREATE INDEX "IX_student_report_cards_replaces_report_id" ON student_report_cards (replaces_report_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261123105511_StudentReportCards') THEN
+    CREATE INDEX "IX_student_report_cards_student_id_uploaded_at" ON student_report_cards (student_id, uploaded_at);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261123105511_StudentReportCards') THEN
+    CREATE INDEX "IX_student_report_cards_uploaded_by_user_id" ON student_report_cards (uploaded_by_user_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261123105511_StudentReportCards') THEN
+    CREATE UNIQUE INDEX ux_report_published_period ON student_report_cards (student_id, academic_year, term) WHERE status='published';
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261123105511_StudentReportCards') THEN
+    -- Private, short-lived document delivery. No prior school records are rewritten.
+    CREATE FUNCTION public.portal_report_write() RETURNS trigger
+    LANGUAGE plpgsql AS $$
+    DECLARE at_time timestamptz := clock_timestamp(); predecessor public.student_report_cards; anchor timestamptz;
+    BEGIN
+        IF TG_OP='DELETE' THEN RAISE EXCEPTION 'Retain minimal report audit metadata' USING ERRCODE='23514'; END IF;
+        IF TG_OP='INSERT' THEN
+            IF (NOT public.portal_user_is_ready(NEW.uploaded_by_user_id) OR NOT public.portal_user_has_role(NEW.uploaded_by_user_id,'Admin')) OR NEW.action_by_user_id IS DISTINCT FROM NEW.uploaded_by_user_id
+                OR NOT EXISTS(SELECT 1 FROM public.students WHERE id=NEW.student_id AND is_active)
+                OR NEW.status<>'draft' OR NEW.published_at IS NOT NULL OR NEW.deleted_at IS NOT NULL OR NEW.withdrawn_at IS NOT NULL THEN
+                RAISE EXCEPTION 'An active administrator must prepare an enrolled student report' USING ERRCODE='23514';
+            END IF;
+            NEW.uploaded_at:=at_time; NEW.expires_at:=at_time+interval '7 days'; NEW.version:=1;
+            NEW.first_published_at:=NULL; NEW.published_by_user_id:=NULL;
+            NEW.cleanup_last_attempt_at:=NULL; NEW.cleanup_error:='';
+            IF NEW.replaces_report_id IS NOT NULL THEN
+                SELECT * INTO predecessor FROM public.student_report_cards WHERE id=NEW.replaces_report_id;
+                IF predecessor.id IS NULL OR predecessor.student_id<>NEW.student_id OR predecessor.academic_year<>NEW.academic_year OR predecessor.term<>NEW.term
+                    OR predecessor.first_published_at IS NULL OR predecessor.expires_at<=at_time OR predecessor.status NOT IN ('published','withdrawn') THEN
+                    RAISE EXCEPTION 'Choose a current report to replace' USING ERRCODE='23514';
+                END IF;
+                NEW.expires_at:=least(NEW.expires_at,predecessor.expires_at);
+            END IF;
+            RETURN NEW;
+        END IF;
+        IF (NEW.id,NEW.student_id,NEW.academic_year,NEW.term,NEW.original_filename,NEW.byte_size,NEW.sha256,NEW.page_count,NEW.uploaded_by_user_id,NEW.uploaded_at,NEW.replaces_report_id)
+            IS DISTINCT FROM (OLD.id,OLD.student_id,OLD.academic_year,OLD.term,OLD.original_filename,OLD.byte_size,OLD.sha256,OLD.page_count,OLD.uploaded_by_user_id,OLD.uploaded_at,OLD.replaces_report_id) THEN
+            RAISE EXCEPTION 'Report files, student and period are immutable' USING ERRCODE='23514';
+        END IF;
+        IF OLD.deleted_at IS NOT NULL THEN RAISE EXCEPTION 'Deleted report metadata is immutable' USING ERRCODE='23514'; END IF;
+        IF NEW.status IS DISTINCT FROM OLD.status OR NEW.title IS DISTINCT FROM OLD.title THEN
+            IF NEW.status='expired' THEN
+                IF OLD.expires_at>at_time OR NEW.title IS DISTINCT FROM OLD.title THEN RAISE EXCEPTION 'Report is not due for expiry' USING ERRCODE='23514'; END IF;
+            ELSE
+                IF (NOT public.portal_user_is_ready(NEW.action_by_user_id) OR NOT public.portal_user_has_role(NEW.action_by_user_id,'Admin')) THEN RAISE EXCEPTION 'An active administrator must manage reports' USING ERRCODE='23514'; END IF;
+                IF NEW.status='published' THEN
+                    IF OLD.status<>'draft' OR OLD.expires_at<=at_time OR NOT EXISTS(SELECT 1 FROM public.students WHERE id=NEW.student_id AND is_active) THEN
+                        RAISE EXCEPTION 'Only an available draft can be published' USING ERRCODE='23514';
+                    END IF;
+                    IF NEW.replaces_report_id IS NULL THEN
+                        IF EXISTS(SELECT 1 FROM public.student_report_cards WHERE student_id=NEW.student_id AND academic_year=NEW.academic_year AND term=NEW.term AND first_published_at IS NOT NULL) THEN
+                            RAISE EXCEPTION 'Use the replacement workflow for this period' USING ERRCODE='23514';
+                        END IF;
+                        anchor:=at_time;
+                    ELSE
+                        SELECT * INTO predecessor FROM public.student_report_cards WHERE id=NEW.replaces_report_id;
+                        IF predecessor.status<>'withdrawn' OR predecessor.first_published_at IS NULL OR predecessor.expires_at<=at_time
+                            OR EXISTS(SELECT 1 FROM public.student_report_cards WHERE replaces_report_id=predecessor.id AND first_published_at IS NOT NULL) THEN
+                            RAISE EXCEPTION 'The replaced report changed or expired' USING ERRCODE='23514';
+                        END IF;
+                        anchor:=predecessor.first_published_at;
+                    END IF;
+                    NEW.published_at:=at_time; NEW.first_published_at:=anchor;
+                    NEW.published_by_user_id:=NEW.action_by_user_id; NEW.expires_at:=anchor+interval '30 days';
+                ELSIF NEW.status='withdrawn' THEN
+                    IF OLD.status NOT IN ('draft','published') OR NEW.title IS DISTINCT FROM OLD.title THEN RAISE EXCEPTION 'Report cannot be withdrawn again' USING ERRCODE='23514'; END IF;
+                    NEW.withdrawn_at:=at_time;
+                ELSIF NOT (NEW.status='draft' AND OLD.status='draft' AND OLD.expires_at>at_time) THEN
+                    RAISE EXCEPTION 'Invalid report transition' USING ERRCODE='23514';
+                END IF;
+            END IF;
+        END IF;
+        IF NOT (OLD.status='draft' AND NEW.status='published') AND
+            (NEW.published_at,NEW.first_published_at,NEW.published_by_user_id,NEW.expires_at) IS DISTINCT FROM
+            (OLD.published_at,OLD.first_published_at,OLD.published_by_user_id,OLD.expires_at) THEN
+            RAISE EXCEPTION 'Report retention/publication cannot be extended' USING ERRCODE='23514';
+        END IF;
+        IF NOT (NEW.status='withdrawn' AND OLD.status<>'withdrawn') AND NEW.withdrawn_at IS DISTINCT FROM OLD.withdrawn_at THEN
+            RAISE EXCEPTION 'Retain report withdrawal evidence' USING ERRCODE='23514';
+        END IF;
+        IF (NEW.deleted_at,NEW.cleanup_last_attempt_at,NEW.cleanup_error) IS DISTINCT FROM (OLD.deleted_at,OLD.cleanup_last_attempt_at,OLD.cleanup_error) THEN
+            IF NOT (NEW.status IN ('withdrawn','expired') OR OLD.expires_at<=at_time) THEN RAISE EXCEPTION 'Report is not due for deletion' USING ERRCODE='23514'; END IF;
+            NEW.cleanup_last_attempt_at:=at_time;
+            IF NEW.deleted_at IS NOT NULL THEN NEW.deleted_at:=at_time; NEW.cleanup_error:=''; END IF;
+        END IF;
+        NEW.version:=OLD.version+1;
+        RETURN NEW;
+    END;
+    $$;
+    CREATE TRIGGER report_write BEFORE INSERT OR UPDATE OR DELETE ON public.student_report_cards
+    FOR EACH ROW EXECUTE FUNCTION public.portal_report_write();
+
+    CREATE FUNCTION public.portal_report_event_write() RETURNS trigger
+    LANGUAGE plpgsql AS $$
+    BEGIN
+        IF TG_OP<>'INSERT' THEN RAISE EXCEPTION 'Report events are append-only' USING ERRCODE='23514'; END IF;
+        IF NEW.actor_user_id IS NOT NULL AND (NOT public.portal_user_is_ready(NEW.actor_user_id) OR NOT public.portal_user_has_role(NEW.actor_user_id,'Admin')) THEN
+            RAISE EXCEPTION 'Only administrators record report actions' USING ERRCODE='23514';
+        END IF;
+        IF NEW.actor_user_id IS NULL AND NEW.kind NOT IN ('expired','deleted','cleanup_failed') THEN
+            RAISE EXCEPTION 'An administrator must be recorded for this event' USING ERRCODE='23514';
+        END IF;
+        IF NOT EXISTS(SELECT 1 FROM public.student_report_cards WHERE id=NEW.report_card_id AND version=NEW.source_version) THEN
+            RAISE EXCEPTION 'Report event must match its saved version' USING ERRCODE='23514';
+        END IF;
+        NEW.occurred_at:=clock_timestamp(); RETURN NEW;
+    END;
+    $$;
+    CREATE TRIGGER report_event_write BEFORE INSERT OR UPDATE OR DELETE ON public.student_report_card_events
+    FOR EACH ROW EXECUTE FUNCTION public.portal_report_event_write();
+
+    DO $report_grants$
+    BEGIN
+        IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname='knowledgevine_app') THEN
+            GRANT SELECT,INSERT,UPDATE ON public.student_report_cards TO knowledgevine_app;
+            GRANT SELECT,INSERT ON public.student_report_card_events TO knowledgevine_app;
+            REVOKE DELETE ON public.student_report_cards FROM knowledgevine_app;
+            REVOKE UPDATE,DELETE ON public.student_report_card_events FROM knowledgevine_app;
+        END IF;
+    END $report_grants$;
+
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261123105511_StudentReportCards') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261123105511_StudentReportCards', '10.0.13');
+    END IF;
+END $EF$;
+COMMIT;

@@ -263,9 +263,11 @@ public class PortalAuthHttpTests
 
     internal sealed class Clock : TimeProvider
     {
-        private DateTimeOffset now = DateTimeOffset.UtcNow;
+        private DateTimeOffset now = DateTimeOffset.UtcNow < new DateTimeOffset(DateTime.UtcNow.Date.AddHours(14), TimeSpan.Zero) ? new DateTimeOffset(DateTime.UtcNow.Date.AddHours(14), TimeSpan.Zero) : DateTimeOffset.UtcNow;
+        public Action<DateTimeOffset>? Changed { get; set; }
         public override DateTimeOffset GetUtcNow() => now;
-        public void Advance(TimeSpan elapsed) => now += elapsed;
+        public void Advance(TimeSpan elapsed) { now += elapsed; Changed?.Invoke(now); }
+        public void Set(DateTimeOffset value) => Advance(value - now);
     }
 
     internal sealed class CapturingMail : IPortalAccountMail
@@ -286,6 +288,7 @@ public class PortalAuthHttpTests
     {
         public Clock Clock { get; } = clock;
         public CapturingMail Mail { get; } = new();
+        public CapturingAlerts Alerts {get;}=new();
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Development");
@@ -295,6 +298,15 @@ public class PortalAuthHttpTests
             {
                 ["ConnectionStrings:KnowledgeVine"] = connection.ConnectionString,
                 ["Portal:DataProtectionKeyPath"] = keyPath,
+                ["Portal:Photos:Path"] = Path.Combine(keyPath,"photos"),
+                ["Portal:Photos:CleanupEnabled"] = "false",
+                ["Portal:Reports:Path"] = Path.Combine(keyPath,"reports"),
+                ["Portal:Reports:CleanupEnabled"] = "false",
+                ["Portal:Notifications:Mode"] = "Preview",
+                ["Portal:Notifications:WorkerEnabled"] = "false",
+                ["Portal:Notifications:GenerationEnabled"] = "true",
+                ["Portal:Notifications:KeyFile"] = TestNotificationKeys(),
+                ["Portal:Notifications:ActivatedAt"] = Clock.GetUtcNow().AddDays(-1).ToString("O"),
                 ["Portal:PublicUrl"] = "http://localhost:4200"
             }));
             builder.ConfigureLogging(logging => logging.ClearProviders());
@@ -303,6 +315,7 @@ public class PortalAuthHttpTests
                 services.RemoveAll<DbContextOptions<PortalDbContext>>();
                 services.AddDbContext<PortalDbContext>(options => options.UseNpgsql(connection));
                 services.RemoveAll<TimeProvider>(); services.AddSingleton<TimeProvider>(Clock);
+                services.RemoveAll<IPortalNotificationTransport>();services.AddSingleton<IPortalNotificationTransport>(Alerts);
                 services.RemoveAll<IPortalAccountMail>(); services.AddSingleton<IPortalAccountMail>(Mail);
                 services.RemoveAll<IDataProtectionProvider>();
                 services.AddSingleton<IDataProtectionProvider>(DataProtectionProvider.Create(new DirectoryInfo(keyPath),
@@ -310,6 +323,17 @@ public class PortalAuthHttpTests
                 if (expireSetup) services.Configure<PortalSetupTokenOptions>(options => options.TokenLifespan = TimeSpan.FromSeconds(-1));
                 if (expireReset) services.Configure<DataProtectionTokenProviderOptions>(options => options.TokenLifespan = TimeSpan.FromSeconds(-1));
             });
+        }
+
+        private string TestNotificationKeys()
+        {
+            Directory.CreateDirectory(keyPath);var path=Path.Combine(keyPath,"test-notification-keys.json");
+            if(!File.Exists(path)){
+                using var key=System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+                var parts=key.ExportParameters(true);var pub=new byte[65];pub[0]=4;parts.Q.X!.CopyTo(pub,1);parts.Q.Y!.CopyTo(pub,33);
+                File.WriteAllText(path,System.Text.Json.JsonSerializer.Serialize(new{publicKey=WebEncoders.Base64UrlEncode(pub),privateKey=WebEncoders.Base64UrlEncode(parts.D!)}));
+                if(!OperatingSystem.IsWindows())File.SetUnixFileMode(path,UnixFileMode.UserRead|UnixFileMode.UserWrite);
+            }return path;
         }
 
         private static string FindProject()
@@ -345,7 +369,13 @@ public class PortalAuthHttpTests
             this.connection = connection;
             this.expireSetup = expireSetup;
             this.expireReset = expireReset;
-            Factory = new(connection, expireSetup, expireReset, keyPath, new Clock());
+            var clock = new Clock();
+            clock.Changed = value => {
+                using var command = new NpgsqlCommand("UPDATE pg_temp.portal_test_clock SET at = @at", connection);
+                command.Parameters.AddWithValue("at", value); command.ExecuteNonQuery();
+            };
+            clock.Advance(TimeSpan.Zero);
+            Factory = new(connection, expireSetup, expireReset, keyPath, clock);
             Client = Factory.CreateClient(new() { AllowAutoRedirect = false, HandleCookies = true });
         }
 
@@ -367,7 +397,7 @@ public class PortalAuthHttpTests
             options.Pooling = false;
             var connection = new NpgsqlConnection(options.ConnectionString);
             await connection.OpenAsync();
-            foreach (var table in new[] { "users", "roles", "user_roles", "user_claims", "role_claims", "user_logins", "user_tokens", "students", "parent_students", "daily_updates" })
+            foreach (var table in new[] { "users", "roles", "user_roles", "user_claims", "role_claims", "user_logins", "user_tokens", "students", "student_teachers", "parent_students", "daily_updates", "weekly_reminders", "daily_update_revisions", "portal_agreements", "parent_notes", "photo_permissions", "photo_posts", "photo_assets", "photo_events", "profile_changes", "daily_update_working_copies", "parent_notification_preferences", "push_subscriptions", "notification_outbox", "notification_deliveries", "student_report_cards", "student_report_card_events" })
             {
                 await using var command = new NpgsqlCommand($"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING ALL)", connection);
                 await command.ExecuteNonQueryAsync();
@@ -381,15 +411,41 @@ public class PortalAuthHttpTests
             await seed.ExecuteNonQueryAsync();
             // Exercise the released note triggers against session-local school/Identity rows.
             // Never replace public functions or persist fictional HTTP-test accounts.
-            var rules = PortalSql.ReadResource("portal_rules_v1.sql");
+            await using (var testTime = new NpgsqlCommand("""
+                CREATE TEMP TABLE portal_test_clock(at timestamptz NOT NULL);
+                INSERT INTO pg_temp.portal_test_clock VALUES(CURRENT_TIMESTAMP);
+                CREATE FUNCTION pg_temp.portal_test_now() RETURNS timestamptz LANGUAGE sql VOLATILE AS 'SELECT at FROM pg_temp.portal_test_clock';
+                """, connection)) await testTime.ExecuteNonQueryAsync();
+            var baseRules = PortalSql.ReadResource("portal_rules_v1.sql");
+            var rules = string.Join("\n", System.Text.RegularExpressions.Regex.Matches(baseRules,
+                @"CREATE FUNCTION public\.(portal_user_has_role|portal_user_is_ready|portal_teacher_is_ready)\([\s\S]*?\n\$\$;").Select(m => m.Value))
+                + "\n" + PortalSql.ReadResource("shared_teachers_release_v1.sql") + "\n" + PortalSql.ReadResource("weekly_reminders_v1.sql") + "\n" + PortalSql.ReadResource("daily_approval_v1.sql") + "\n" + PortalSql.ReadResource("parent_notes_v1.sql") + "\n" + PortalSql.ReadResource("photos_v1.sql") + "\n" + PortalSql.ReadResource("profile_changes_v1.sql") + "\n" + PortalSql.ReadResource("working_copies_v1.sql") + "\n" + PortalSql.ReadResource("report_cards_v1.sql");
             foreach (System.Text.RegularExpressions.Match function in System.Text.RegularExpressions.Regex.Matches(rules,
-                @"CREATE FUNCTION public\.(portal_user_has_role|portal_user_is_ready|portal_teacher_is_ready|portal_check_daily_update)\([\s\S]*?\n\$\$;"))
+                @"CREATE (?:OR REPLACE )?FUNCTION public\.[a-z_]+\([\s\S]*?\n\$\$;"))
             {
-                await using var create = new NpgsqlCommand(function.Value.Replace("public.", "pg_temp."), connection);
-                await create.ExecuteNonQueryAsync();
+                // Test-only clock substitution; production resources have no clock override.
+                var source = function.Value.Replace("public.", "pg_temp.").Replace("clock_timestamp()", "pg_temp.portal_test_now()")
+                    .Replace("CURRENT_TIMESTAMP", "pg_temp.portal_test_now()");
+                await using var create = new NpgsqlCommand(source, connection); await create.ExecuteNonQueryAsync();
             }
-            await using var noteTrigger = new NpgsqlCommand("CREATE TRIGGER check_note BEFORE INSERT OR UPDATE ON pg_temp.daily_updates FOR EACH ROW EXECUTE FUNCTION pg_temp.portal_check_daily_update()", connection);
-            await noteTrigger.ExecuteNonQueryAsync();
+            await using (var triggers = new NpgsqlCommand("""
+                CREATE TRIGGER check_note BEFORE INSERT OR UPDATE ON pg_temp.daily_updates FOR EACH ROW EXECUTE FUNCTION pg_temp.portal_check_daily_update();
+                CREATE TRIGGER capture_submission AFTER INSERT OR UPDATE ON pg_temp.daily_updates FOR EACH ROW EXECUTE FUNCTION pg_temp.portal_capture_daily_submission();
+                CREATE TRIGGER check_review BEFORE INSERT OR UPDATE OR DELETE ON pg_temp.daily_update_revisions FOR EACH ROW EXECUTE FUNCTION pg_temp.portal_check_note_review();
+                CREATE TRIGGER check_teacher BEFORE INSERT OR UPDATE ON pg_temp.student_teachers FOR EACH ROW EXECUTE FUNCTION pg_temp.portal_check_teacher_assignment();
+                CREATE TRIGGER stamp_teacher AFTER INSERT OR DELETE ON pg_temp.student_teachers FOR EACH ROW EXECUTE FUNCTION pg_temp.portal_stamp_teacher_links();
+                CREATE TRIGGER check_parent_note BEFORE INSERT OR UPDATE OR DELETE ON pg_temp.parent_notes FOR EACH ROW EXECUTE FUNCTION pg_temp.portal_check_parent_note();
+                CREATE TRIGGER permission_write BEFORE INSERT OR UPDATE OR DELETE ON pg_temp.photo_permissions FOR EACH ROW EXECUTE FUNCTION pg_temp.portal_photo_permission_write();
+                CREATE TRIGGER post_write BEFORE INSERT OR UPDATE OR DELETE ON pg_temp.photo_posts FOR EACH ROW EXECUTE FUNCTION pg_temp.portal_photo_post_write();
+                CREATE TRIGGER asset_write BEFORE INSERT OR UPDATE OR DELETE ON pg_temp.photo_assets FOR EACH ROW EXECUTE FUNCTION pg_temp.portal_photo_asset_write();
+                CREATE TRIGGER event_write BEFORE INSERT OR UPDATE OR DELETE ON pg_temp.photo_events FOR EACH ROW EXECUTE FUNCTION pg_temp.portal_photo_event_write();
+                CREATE TRIGGER check_reminder BEFORE INSERT OR UPDATE ON pg_temp.weekly_reminders FOR EACH ROW EXECUTE FUNCTION pg_temp.portal_check_weekly_reminder();
+                CREATE TRIGGER check_working_copy BEFORE INSERT OR UPDATE OR DELETE ON pg_temp.daily_update_working_copies FOR EACH ROW EXECUTE FUNCTION pg_temp.portal_check_working_copy();
+                CREATE TRIGGER protect_working_copy BEFORE INSERT OR UPDATE ON pg_temp.daily_updates FOR EACH ROW EXECUTE FUNCTION pg_temp.portal_protect_working_copy();
+                CREATE TRIGGER check_profile_change BEFORE INSERT OR UPDATE OR DELETE ON pg_temp.profile_changes FOR EACH ROW EXECUTE FUNCTION pg_temp.portal_check_profile_change();
+                CREATE TRIGGER report_write BEFORE INSERT OR UPDATE OR DELETE ON pg_temp.student_report_cards FOR EACH ROW EXECUTE FUNCTION pg_temp.portal_report_write();
+                CREATE TRIGGER report_event_write BEFORE INSERT OR UPDATE OR DELETE ON pg_temp.student_report_card_events FOR EACH ROW EXECUTE FUNCTION pg_temp.portal_report_event_write();
+                """, connection)) await triggers.ExecuteNonQueryAsync();
             var fixture = new AuthFixture(connection, expireSetup, expireReset);
             await using var scope = fixture.Factory.Services.CreateAsyncScope();
             var users = scope.ServiceProvider.GetRequiredService<UserManager<PortalUser>>();
@@ -409,6 +465,15 @@ public class PortalAuthHttpTests
             Assert.True(result.Succeeded, string.Join(", ", result.Errors.Select(x => x.Code)));
             Assert.True((await users.AddToRoleAsync(user, role)).Succeeded);
             return user;
+        }
+
+        public async Task ApproveNote(Guid noteId)
+        {
+            await using var scope=Factory.Services.CreateAsyncScope();
+            var reviews=scope.ServiceProvider.GetRequiredService<PortalNoteReviewService>();
+            var data=await reviews.DetailAsync(noteId,default);
+            Assert.True(data.CanReview);
+            await reviews.ReviewAsync(Admin.Id,noteId,new(data.Submission!.Id,data.NoteVersion,data.Submission.Version,"approved"),default);
         }
 
         public async Task Csrf()
@@ -436,7 +501,8 @@ public class PortalAuthHttpTests
             await Csrf();
             var values = QueryHelpers.ParseQuery(message.Link.Fragment[1..]);
             return await Client.PostAsJsonAsync(initial ? "/portal/auth/setup-password" : "/portal/auth/reset-password",
-                new { userId = values["userId"].ToString(), token = values["token"].ToString(), password = ChangedPassword });
+                new { userId = values["userId"].ToString(), token = values["token"].ToString(), password = ChangedPassword,
+                    agreement = initial ? new PortalAgreementInput(true, PortalLegalDocuments.TermsId, PortalLegalDocuments.PrivacyId) : null });
         }
         public async Task SignOut()
         {

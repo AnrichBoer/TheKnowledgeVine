@@ -1,9 +1,10 @@
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, DestroyRef, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { PortalAuth, portalError } from './portal-auth';
 import { PortalReloadSafety } from './portal-reload-safety';
 
-@Component({ selector: 'app-portal-admin', imports: [RouterLink, RouterLinkActive, RouterOutlet], templateUrl: './portal-admin.html', styleUrl: './portal-admin.scss' })
+@Component({ selector: 'app-portal-admin', imports: [RouterLink, RouterLinkActive, RouterOutlet], templateUrl: './portal-admin.html', changeDetection: ChangeDetectionStrategy.Eager,
+ styleUrl: './portal-admin.scss' })
 export class PortalAdmin {
   readonly auth = inject(PortalAuth);
   readonly error = signal(''); readonly busy = signal(false);

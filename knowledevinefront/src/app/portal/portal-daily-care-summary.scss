@@ -1,0 +1,17 @@
+:host { display:block; }
+.care-summary { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin:22px 0; }
+.care-card { border:1px solid #dde4d3; border-radius:12px; padding:18px; background:#f4f7ee; min-width:0; }
+.care-card h3 { font-family:'Cormorant Garamond',Georgia,serif; font-size:24px; font-weight:500; color:#184f36; line-height:1.2; margin:0 0 14px; }
+.tags { display:flex; flex-wrap:wrap; gap:6px; }
+.tags span { font-size:11px; line-height:1.6; color:#244e36; background:#e4eddb; padding:5px 9px; border-radius:6px; }
+.care-copy { font-size:12px; line-height:1.8; color:#365440; white-space:pre-wrap; overflow-wrap:anywhere; margin:12px 0 0; }
+.care-copy small { display:block; font-size:10px; color:#71806a; }
+.visits { font-size:11px; color:#52684a; margin:14px 0 0; }
+.visits strong { color:#184f36; margin-left:8px; }
+dl { margin:0; font-size:12px; line-height:1.8; }
+dl div { display:flex; justify-content:space-between; gap:12px; padding:4px 0; }
+dt { color:#64745e; } dd { margin:0; font-weight:600; color:#244e36; text-align:right; }
+.nap-status { color:#244e36; font-size:13px; font-weight:600; margin:0; }
+.unrecorded,.tags .unrecorded { color:#75816d; background:transparent; font-weight:400; }
+.tags .unrecorded { padding:0; }
+@media(max-width:500px) { .care-summary { grid-template-columns:1fr; } .care-card { padding:17px; } }

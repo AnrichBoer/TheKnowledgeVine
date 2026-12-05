@@ -5,11 +5,12 @@ using Microsoft.EntityFrameworkCore;
 namespace KnowledgeVineAPI.Services.Portal;
 
 public sealed record ParentChild(Guid Id, string FirstName, string LastName);
-public sealed record ParentChildren(int Year, DateTimeOffset ServerTime, DateTimeOffset NextYearAt, ParentChild[] Children);
+public sealed record ParentChildren(int Year, DateTimeOffset ServerTime, DateTimeOffset NextYearAt, ParentChild[] Children,
+    DateTimeOffset NextReleaseAt);
 public sealed record ParentNote(Guid Id, DateOnly UpdateDate, string NoteText, string AuthorName,
-    string EditorName, DateTime SharedAt, DateTime UpdatedAt, bool IsEdited);
+    string EditorName, DateTime SharedAt, DateTime UpdatedAt, bool IsEdited, DailyCareDetails? Care = null);
 public sealed record ParentFeed(int Year, DateTimeOffset ServerTime, DateTimeOffset NextYearAt,
-    ParentChild Child, ParentNote[] Notes, DateOnly? NextBefore);
+    ParentChild Child, ParentNote[] Notes, DateOnly? NextBefore, DateTimeOffset NextReleaseAt);
 public sealed class PortalParentException(int status, string message) : Exception(message)
 {
     public int Status { get; } = status;
@@ -43,21 +44,42 @@ public sealed class PortalParentService(PortalDbContext db, TimeProvider clock)
         var window = Window();
         var children = await Children(parent).OrderBy(s => s.FirstName).ThenBy(s => s.LastName).ThenBy(s => s.Id)
             .Select(s => new ParentChild(s.Id, s.FirstName, s.LastName)).ToArrayAsync(ct);
-        return new(window.Year, window.Now, window.NextYear, children);
+        return new(window.Year, window.Now, window.NextYear, children, PortalSchoolTime.NextRelease(window.Now));
     }
 
-    private IQueryable<DailyUpdate> Notes(Guid parent, Guid child, int year) =>
-        db.DailyUpdates.AsNoTracking().Where(note => note.StudentId == child
-            && Children(parent).Any(s => s.Id == note.StudentId)
-            && note.Status == DailyUpdateStatuses.Shared && note.SharedAt != null
-            && note.UpdateDate >= new DateOnly(year, 1, 1) && note.UpdateDate < new DateOnly(year + 1, 1, 1));
+    private IQueryable<DailyUpdateRevision> Notes(Guid parent, Guid child, int year, DateTime now) =>
+        db.DailyUpdateRevisions.AsNoTracking().Where(r=> (r.Decision=="approved" || r.Decision=="legacy") && r.ReleaseAt<=now
+            && db.DailyUpdates.Any(n=>n.Id==r.DailyUpdateId && n.StudentId==child && n.PublicationEpoch==r.PublicationEpoch
+                && Children(parent).Any(s=>s.Id==n.StudentId) && n.UpdateDate>=new DateOnly(year,1,1) && n.UpdateDate<new DateOnly(year+1,1,1))
+            && !db.DailyUpdateRevisions.Any(newer=>newer.DailyUpdateId==r.DailyUpdateId && newer.PublicationEpoch==r.PublicationEpoch
+                && newer.SourceVersion>r.SourceVersion && (newer.Decision=="approved" || newer.Decision=="legacy") && newer.ReleaseAt<=now));
 
-    private IQueryable<ParentNote> ReadNotes(IQueryable<DailyUpdate> notes) =>
-        from note in notes
+    private sealed record ReleasedNote(DailyUpdateRevision Revision, DateOnly Date, string Author, string Editor, bool IsEdited, DateTime FirstReleasedAt);
+    private IQueryable<ReleasedNote> ReadNotes(IQueryable<DailyUpdateRevision> notes, int limit=int.MaxValue) =>
+        (
+        from revision in notes join note in db.DailyUpdates on revision.DailyUpdateId equals note.Id
         join author in db.Users on note.CreatedByUserId equals author.Id
-        join editor in db.Users on note.UpdatedByUserId equals editor.Id
-        select new ParentNote(note.Id, note.UpdateDate, note.NoteText, author.FirstName + " " + author.LastName,
-            editor.FirstName + " " + editor.LastName, note.SharedAt!.Value, note.UpdatedAt, note.UpdatedAt > note.SharedAt);
+        join editor in db.Users on revision.SubmittedByUserId equals editor.Id
+        orderby note.UpdateDate descending
+        select new ReleasedNote(revision,note.UpdateDate,author.FirstName+" "+author.LastName,editor.FirstName+" "+editor.LastName,
+            db.DailyUpdateRevisions.Any(old=>old.DailyUpdateId==note.Id && old.SourceVersion<revision.SourceVersion && old.PublicationEpoch==revision.PublicationEpoch
+                && (old.Decision=="approved" || old.Decision=="legacy")),
+            db.DailyUpdateRevisions.Where(old=>old.DailyUpdateId==note.Id && old.PublicationEpoch==revision.PublicationEpoch
+                && (old.Decision=="approved" || old.Decision=="legacy") && old.ReleaseAt<=revision.ReleaseAt).Min(old=>old.ReleaseAt)!.Value)).Take(limit);
+    private static ParentNote ParentView(ReleasedNote item) {
+        var snapshot=item.Revision.Snapshot();
+        return new(item.Revision.DailyUpdateId,item.Date,snapshot.NoteText,item.Author,item.Editor,item.FirstReleasedAt,
+            snapshot.UpdatedAt,item.IsEdited || (item.Revision.Decision=="legacy" && snapshot.UpdatedAt>item.Revision.ReleaseAt),DailyCareDetails.From(snapshot));
+    }
+
+    internal async Task<bool> HasNotificationContent(Guid parent,DateTime from,DateTime to,CancellationToken ct)
+    {
+        var window=Window();
+        var children=await Children(parent).Select(s=>s.Id).ToArrayAsync(ct);
+        foreach(var child in children)
+            if(await Notes(parent,child,window.Year,window.Now.UtcDateTime).AnyAsync(r=>r.ReleaseAt>=from&&r.ReleaseAt<to,ct))return true;
+        return false;
+    }
 
     public async Task<ParentFeed> FeedAsync(Guid parent, Guid childId, DateOnly? before, int limit, CancellationToken ct)
     {
@@ -67,17 +89,21 @@ public sealed class PortalParentService(PortalDbContext db, TimeProvider clock)
             throw new PortalParentException(400, "Choose a valid page of this year's updates.");
         var child = await Children(parent).Where(s => s.Id == childId)
             .Select(s => new ParentChild(s.Id, s.FirstName, s.LastName)).SingleOrDefaultAsync(ct) ?? throw Unavailable();
-        var query = Notes(parent, childId, window.Year);
-        if (before.HasValue) query = query.Where(n => n.UpdateDate < before.Value);
+        var query = Notes(parent, childId, window.Year, window.Now.UtcDateTime);
+        if (before.HasValue) query = query.Where(r=>db.DailyUpdates.Any(n=>n.Id==r.DailyUpdateId && n.UpdateDate<before.Value));
         // There is one note per child/date, so the school date is a stable page cursor.
-        var page = await ReadNotes(query.OrderByDescending(n => n.UpdateDate).Take(limit + 1)).ToArrayAsync(ct);
-        page = page.OrderByDescending(n => n.UpdateDate).ToArray();
+        var raw=await ReadNotes(query,limit+1).ToArrayAsync(ct);
+        var page=raw.Select(ParentView).ToArray();
         return new(window.Year, window.Now, window.NextYear, child, page.Take(limit).ToArray(),
-            page.Length > limit ? page[limit - 1].UpdateDate : null);
+            page.Length > limit ? page[limit - 1].UpdateDate : null, PortalSchoolTime.NextRelease(window.Now));
     }
 
     public async Task<ParentNote> NoteAsync(Guid parent, Guid child, Guid note, CancellationToken ct)
-        => await ReadNotes(Notes(parent, child, Window().Year).Where(n => n.Id == note)).SingleOrDefaultAsync(ct) ?? throw Unavailable();
+    {
+        var window = Window();
+        var found=await ReadNotes(Notes(parent,child,window.Year,window.Now.UtcDateTime).Where(r=>r.DailyUpdateId==note)).SingleOrDefaultAsync(ct) ?? throw Unavailable();
+        return ParentView(found);
+    }
 
     private static PortalParentException Unavailable() => new(404, "This update or child is no longer available to your account. Refresh your children's list or contact the school.");
 }

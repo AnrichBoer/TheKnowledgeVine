@@ -1,8 +1,9 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { PortalAuth, portalError, PortalRole } from './portal-auth';
 
-@Component({ selector: 'app-portal-home', imports: [RouterLink], templateUrl: './portal-home.html', styleUrl: './portal-home.scss' })
+@Component({ selector: 'app-portal-home', imports: [RouterLink], templateUrl: './portal-home.html', changeDetection: ChangeDetectionStrategy.Eager,
+ styleUrl: './portal-home.scss' })
 export class PortalHome {
   readonly auth = inject(PortalAuth);
   readonly role = inject(ActivatedRoute).snapshot.data['role'] as PortalRole;

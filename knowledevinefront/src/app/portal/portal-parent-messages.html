@@ -1,0 +1,25 @@
+<section class="messages" [class.parent-panel]="role()==='parent'" aria-label="Parent notes">
+  <div class="panel-heading"><div><p class="eyebrow">{{ role()==='parent' ? 'A LITTLE NOTE FROM HOME' : 'HOME AND SCHOOL, TOGETHER' }}</p><h2>{{ role()==='parent' ? 'Your notes to school' : 'Notes from parents' }} @if(role()!=='parent' && data(); as window){<span class="badge due">{{ window.outstandingCount }} to review</span>}</h2><p class="small">{{ role()==='parent' ? 'A short reminder for your child’s teachers.' : 'Everyday reminders from home. Unreviewed notes stay here.' }}</p></div>
+    <div class="actions">@if(role()==='parent'){<button type="button" class="primary" (click)="compose()" [disabled]="!childId() || loading() || busy()">Note to the teacher ↗</button>}<button type="button" (click)="refresh()" [disabled]="loading() || busy()">{{ loading() ? 'Refreshing…' : 'Refresh notes' }}</button></div></div>
+  @if(role()!=='parent'){<div class="filters" aria-label="Parent-note views"><button type="button" [class.selected]="view()==='outstanding'" [attr.aria-pressed]="view()==='outstanding'" (click)="setView('outstanding')" [disabled]="busy()">To review</button><button type="button" [class.selected]="view()==='reviewed'" [attr.aria-pressed]="view()==='reviewed'" (click)="setView('reviewed')" [disabled]="busy()">Reviewed notes</button>@if(role()==='admin'){<button type="button" [class.selected]="view()==='scheduled'" [attr.aria-pressed]="view()==='scheduled'" (click)="setView('scheduled')" [disabled]="busy()">Scheduled</button><button type="button" [class.selected]="view()==='all'" [attr.aria-pressed]="view()==='all'" (click)="setView('all')" [disabled]="busy()">All history</button>}</div>}
+  @if(error()){<p class="feedback error" role="alert">{{ error() }}</p>}@if(notice()){<p class="feedback" role="status">{{ notice() }}</p>}
+  @if(data(); as window){
+    @if(role()!=='parent'){<p class="small">Today: {{ window.today | date:'EEEE, d MMMM y' }} · South African time @if(role()==='admin'){<span>· Read-only overview</span>}</p>}
+    <div class="message-grid" [class.single]="role()==='parent'">
+      @for(note of (role()==='parent' && !expanded() ? window.notes.slice(0,1) : window.notes);track note.id){<article class="message-card" [class.reviewed]="note.status==='reviewed'" [class.cancelled]="note.status==='cancelled'">
+        <div class="card-heading"><h3>{{ note.studentName }}</h3><span class="badge" [class.due]="note.status==='awaiting_review' || note.status==='scheduled'" [class.overdue]="note.isOverdue">{{ label(note) }}</span></div>
+        @if(role()!=='parent'){<p class="sender">From {{ note.parentName }}</p>}
+        <p class="small">For {{ note.targetDate | date:'EEEE, d MMMM y' }}</p><p class="message-copy">{{ note.message }}</p>
+        <p class="small metadata">Sent {{ note.sentAt | date:'d MMM y, HH:mm':'+0200' }} SAST</p>
+        @if(note.reviewedAt){<p class="review-line">✓ Reviewed by {{ note.reviewedByName }}<span class="small">{{ note.reviewedAt | date:'d MMM y, HH:mm':'+0200' }} SAST</span></p>}
+        @if(note.cancelledAt){<p class="small">Cancelled {{ note.cancelledAt | date:'d MMM y, HH:mm':'+0200' }} SAST</p>}
+        @if(role()==='teacher' && note.status==='awaiting_review'){<button type="button" (click)="decide(note)" [disabled]="busy()">✓ Mark reviewed</button>}
+        @if(role()==='parent' && (note.status==='scheduled' || note.status==='awaiting_review')){<button type="button" (click)="confirmCancel(note)" [disabled]="busy()">Cancel note</button>}
+        @if(cancelling()?.id===note.id){<div class="feedback" role="group" aria-label="Confirm cancellation"><p>Cancel this note? Teachers will no longer see it in their outstanding list.</p><div class="actions"><button type="button" (click)="cancelling.set(null)" [disabled]="busy()">Keep note</button><button type="button" (click)="decide(note)" [disabled]="busy()">Confirm cancellation</button></div></div>}
+      </article>}@empty{<p class="empty">{{ role()==='parent' ? 'Your notes will appear here after you send one.' : view()==='outstanding' ? 'All caught up — no parent notes to review.' : 'No notes in this view yet.' }}</p>}
+    </div>
+    @if(role()==='parent' && window.notes.length>1){<button class="history" type="button" (click)="expanded.set(!expanded())" [attr.aria-expanded]="expanded()">{{ expanded() ? 'Show latest note' : 'View your note history' }} {{ expanded() ? '↑' : '↓' }}</button>}
+    @if(window.nextOffset!==null && (role()!=='parent' || expanded())){<button class="history" type="button" (click)="refresh(true)" [disabled]="busy() || loading()">Load earlier notes ↓</button>}
+    @if(window.notes.some(hasReview)){<p class="small">Reviewed means a teacher has acknowledged the message.</p>}
+  }@else if(loading()){<p class="small" role="status">Loading parent notes…</p>}
+</section>

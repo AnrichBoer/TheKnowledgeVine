@@ -14,12 +14,30 @@ namespace KnowledgeVineAPI.Controllers;
 [Authorize(Policy = "PortalAdmin")]
 [AutoValidateAntiforgeryToken]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class PortalAdminController(PortalAdminService admin, PortalAccountPreviewMail previews,
-    UserManager<PortalUser> users, PortalMailTemplates templates) : ControllerBase
+public sealed class PortalAdminController(PortalAdminService admin, PortalAdminNoteService dailyNotes, PortalNoteReviewService reviews, PortalReminderService reminders, PortalAccountPreviewMail previews,
+    UserManager<PortalUser> users, PortalMailTemplates templates,PortalTodayService today) : ControllerBase
 {
     private Guid Actor => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    [HttpGet("today")]
+    public Task<AdminToday> Today(CancellationToken ct)=>today.Read(ct);
+    [HttpGet("weekly-reminder")]
+    public Task<ReminderWindow> WeeklyReminder(CancellationToken ct) => reminders.CurrentAsync(true,ct);
+    [HttpPut("weekly-reminder")]
+    public Task<IActionResult> SaveReminder(SaveReminderRequest request, CancellationToken ct)
+        => Handle(async () => Ok(await reminders.SaveAsync(Actor,request,ct)));
+    [HttpPost("weekly-reminder/remove")]
+    public Task<IActionResult> RemoveReminder(RemoveReminderRequest request, CancellationToken ct)
+        => Handle(async () => Ok(await reminders.RemoveAsync(Actor,request,ct)));
     [HttpGet("directory")]
     public async Task<IActionResult> Directory(CancellationToken ct) => Ok(await admin.DirectoryAsync(ct));
+    [HttpGet("daily-notes")]
+    public Task<IActionResult> DailyNotes([FromQuery] DateOnly? date, CancellationToken ct)
+        => Handle(async () => Ok(await dailyNotes.OverviewAsync(date, ct)));
+    [HttpGet("daily-notes/{id:guid}")]
+    public Task<IActionResult> ReviewDetail(Guid id, CancellationToken ct) => Handle(async()=>Ok(await reviews.DetailAsync(id,ct)));
+    [HttpPost("daily-notes/{id:guid}/review")]
+    public Task<IActionResult> ReviewNote(Guid id, ReviewNoteRequest request, CancellationToken ct)
+        => Handle(async()=>Ok(await reviews.ReviewAsync(Actor,id,request,ct)));
     [HttpPost("accounts")]
     public Task<IActionResult> CreateAccount(CreateAccountRequest request, CancellationToken ct)
         => Handle(async () => StatusCode(201, await admin.CreateAccountAsync(Actor, request, ct)));
@@ -29,6 +47,9 @@ public sealed class PortalAdminController(PortalAdminService admin, PortalAccoun
     [HttpPut("accounts/{id:guid}/state")]
     public Task<IActionResult> AccountState(Guid id, AccountStateRequest request, CancellationToken ct)
         => Handle(async () => Ok(await admin.SetAccountStateAsync(id, request, ct)));
+    [HttpPut("accounts/{id:guid}/details")]
+    public Task<IActionResult> AccountDetails(Guid id, SaveAccountDetailsRequest request, CancellationToken ct)
+        => Handle(async () => Ok(await admin.SaveAccountDetailsAsync(Actor, id, request, ct)));
     [HttpPut("accounts/{id:guid}/children")]
     public Task<IActionResult> ParentLinks(Guid id, ParentLinksRequest request, CancellationToken ct)
         => Handle(async () => Ok(await admin.SetParentLinksAsync(Actor, id, request, ct)));
@@ -38,6 +59,9 @@ public sealed class PortalAdminController(PortalAdminService admin, PortalAccoun
     [HttpPut("students/{id:guid}")]
     public Task<IActionResult> SaveStudent(Guid id, SaveStudentRequest request, CancellationToken ct)
         => Handle(async () => Ok(await admin.SaveStudentAsync(Actor, id, request, ct)));
+    [HttpPut("students/{id:guid}/details")]
+    public Task<IActionResult> StudentDetails(Guid id, SaveStudentDetailsRequest request, CancellationToken ct)
+        => Handle(async () => Ok(await admin.SaveStudentDetailsAsync(Actor, id, request, ct)));
     [HttpGet("accounts/{id:guid}/invitation-preview")]
     public Task<IActionResult> Preview(Guid id, CancellationToken ct) => Handle(async () =>
     {
@@ -65,5 +89,7 @@ public sealed class PortalAdminController(PortalAdminService admin, PortalAccoun
         try { return await action(); }
         catch (PortalAdminException error)
         { return StatusCode(error.Status, new { message = error.Message, existingAccountId = error.ExistingAccountId }); }
+        catch (PhotoException error)
+        { return StatusCode(error.Status, new { message = error.Message }); }
     }
 }

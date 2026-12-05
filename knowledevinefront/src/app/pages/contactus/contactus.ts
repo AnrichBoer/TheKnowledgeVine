@@ -1,7 +1,4 @@
-import { Component, DestroyRef, inject, signal, ViewChild } from '@angular/core';
-import { MatIconModule } from '@angular/material/icon';
-import { MatInputModule } from '@angular/material/input';
-import { MatFormFieldModule } from '@angular/material/form-field';
+import { Component, DestroyRef, ElementRef, inject, signal, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import {
   FormBuilder,
   FormGroupDirective,
@@ -9,31 +6,29 @@ import {
   ValidatorFn,
   Validators,
 } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
-import { EmailService } from '../../services/email';
-import { OPEN_DAY, isOpenDayActive } from '../../open-day.config';
+import { EmailRequest, EmailService } from '../../services/email';
 
 const notBlank: ValidatorFn = (control) =>
   typeof control.value === 'string' && !control.value.trim() ? { required: true } : null;
 
 @Component({
   selector: 'app-contactus',
-  imports: [MatIconModule, ReactiveFormsModule, MatInputModule, MatFormFieldModule],
+  imports: [ReactiveFormsModule],
   templateUrl: './contactus.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './contactus.scss',
 })
 export class Contactus {
   private readonly fb = inject(FormBuilder);
   private readonly emailService = inject(EmailService);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly route = inject(ActivatedRoute);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   @ViewChild(FormGroupDirective) private formDirective?: FormGroupDirective;
   readonly sending = signal(false);
   readonly status = signal<'idle' | 'success' | 'error'>('idle');
   readonly feedback = signal('');
-  readonly openDayEnquiry = signal(false);
   readonly contactForm = this.fb.nonNullable.group({
     name: ['', [Validators.required, notBlank, Validators.maxLength(100)]],
     contactNumber: [
@@ -44,14 +39,9 @@ export class Contactus {
     message: ['', [Validators.required, notBlank, Validators.maxLength(4000)]],
   });
 
-  constructor() {
-    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
-      const openDay = params.get('enquiry') === 'open-day' && isOpenDayActive();
-      this.openDayEnquiry.set(openDay);
-      if (openDay && !this.contactForm.controls.message.value.trim()) {
-        this.contactForm.controls.message.setValue(OPEN_DAY.enquiryMessage);
-      }
-    });
+  fieldError(name: keyof EmailRequest) {
+    const control = this.contactForm.controls[name];
+    return control.touched && control.invalid;
   }
 
   submitForm() {
@@ -59,7 +49,12 @@ export class Contactus {
     this.status.set('idle');
     this.feedback.set('');
     this.contactForm.markAllAsTouched();
-    if (this.contactForm.invalid) return;
+    if (this.contactForm.invalid) {
+      const field = (Object.keys(this.contactForm.controls) as (keyof EmailRequest)[])
+        .find(name => this.contactForm.controls[name].invalid);
+      this.host.nativeElement.querySelector<HTMLInputElement>(`[formControlName="${field}"]`)?.focus();
+      return;
+    }
     const values = this.contactForm.getRawValue();
     const payload = {
       name: values.name.trim(),

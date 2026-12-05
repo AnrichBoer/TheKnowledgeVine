@@ -248,7 +248,7 @@ app-portal-teacher {
   textarea {
     resize:vertical;
     line-height:1.9;
-    min-height:280px;
+    min-height:180px;
   }
   .actions {
     display:flex;
@@ -393,3 +393,6 @@ app-portal-teacher {
     }
   }
 }
+
+app-portal-teacher .teacher-note-heading { border-top:1px solid #e1e5d8; padding-top:26px; }
+app-portal-teacher .teacher-note-heading h2 { margin:6px 0 18px; font-size:32px; }

@@ -1,0 +1,16 @@
+<section class="compose messages">
+  <p class="eyebrow">A LITTLE NOTE FROM HOME</p><h2 id="parent-message-title">Note to the teacher</h2>
+  <p class="child-name">{{ data.name }}</p>
+  @if(context(); as dates){<p class="delivery"><span aria-hidden="true">▦</span> For {{ dates.targetDate | date:'EEEE, d MMMM y' }}<small>Next weekday · South African time</small></p>}
+  @else{<p role="status">{{ loading() ? 'Checking the delivery date…' : 'Connect to check the delivery date before sending.' }}</p>}
+  @if(error()){<p class="feedback error" role="alert">{{ error() }}</p>}
+  <form (submit)="$event.preventDefault(); send()"><label for="parent-message-text">Your note</label>
+    <textarea #messageField id="parent-message-text" [formControl]="message" maxlength="500" rows="5" [readOnly]="busy() || uncertain()" aria-describedby="parent-message-help parent-message-count" placeholder="Please send their sunhat home. Thank you!"></textarea>
+    <p class="small counter" id="parent-message-count">{{ message.value.length }} / 500 characters</p>
+    @if(message.touched && message.invalid){<p class="feedback error">Add a short note of up to 500 characters.</p>}
+    <p id="parent-message-help" class="small">Your child’s assigned teachers will see this on the date above. For urgent matters, please phone the school. Weekends are skipped; school holidays are not automatically excluded.</p>
+    <div class="actions"><button type="button" (click)="cancel()" [disabled]="busy()">Cancel</button><button class="primary" type="submit" [disabled]="busy() || loading() || !context() || message.invalid || !connection.online()">{{ busy() ? 'Sending…' : uncertain() ? 'Retry this note' : 'Send note →' }}</button></div>
+  </form>
+  @if(!context() && !loading()){<button type="button" (click)="refreshDate()">Retry connection</button>}
+  @if(discarding()){<div class="feedback" role="group" aria-label="Confirm discard"><p>{{ uncertain() ? 'Delivery was not confirmed. Your note may already be saved; check your sent notes after closing.' : 'Discard this unsent note?' }}</p><div class="actions"><button type="button" (click)="discarding.set(false)">Keep editing</button><button type="button" (click)="discard()">Close note</button></div></div>}
+</section>

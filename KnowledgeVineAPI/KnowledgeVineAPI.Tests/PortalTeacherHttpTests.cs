@@ -19,13 +19,14 @@ public class PortalTeacherHttpTests
     {
         await using var scope = test.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PortalDbContext>();
-        var student = new Student { FirstName = "Fictional", LastName = Guid.NewGuid().ToString("N"), TeacherUserId = teacher ?? test.Teacher.Id, IsActive = active };
+        var student = new Student { FirstName = "Fictional", LastName = Guid.NewGuid().ToString("N"), Teachers = teacher == test.Admin.Id ? [] : [new() { TeacherUserId = teacher ?? test.Teacher.Id }], IsActive = active };
         db.Students.Add(student); await db.SaveChangesAsync(); return student;
     }
     private static async Task SignIn(AuthFixture test)
     { Assert.Equal(HttpStatusCode.OK, (await test.Login(test.Teacher)).StatusCode); await test.Csrf(); }
     private static async Task<TeacherEditor> Save(AuthFixture test, Guid child, SaveTeacherNoteRequest input)
     {
+        test.Factory.Clock.Advance(TimeSpan.FromSeconds(1));
         var response = await test.Client.PutAsJsonAsync(Url(child), input);
         Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         Assert.True(response.Headers.CacheControl?.NoStore);
@@ -80,10 +81,12 @@ public class PortalTeacherHttpTests
         Assert.Equal("draft", draft.Status); Assert.Equal(1, draft.Version); Assert.Null(draft.SharedAt);
         var shared = (await Save(test, child.Id, Input(test, draft.NoteText, true, draft.Version))).Note!;
         Assert.Equal("shared", shared.Status); Assert.Equal(2, shared.Version); Assert.Equal(shared.SharedAt, shared.UpdatedAt);
-        var correction = (await Save(test, child.Id, Input(test, "A corrected discovery.", false, shared.Version))).Note!;
-        Assert.Equal("shared", correction.Status); Assert.Equal(3, correction.Version); Assert.Equal(shared.SharedAt, correction.SharedAt);
-        Assert.Equal(draft.AuthorName, correction.AuthorName); Assert.Equal(draft.CreatedAt, correction.CreatedAt);
-        Assert.True(correction.UpdatedAt > correction.SharedAt);
+        test.Factory.Clock.Advance(TimeSpan.FromSeconds(1));
+        var response=await test.Client.PutAsJsonAsync($"/portal/teacher/students/{child.Id}/draft",new SaveWorkingCopyRequest(Today(test),"A corrected discovery.",new(),Guid.NewGuid(),0,shared.Version));
+        Assert.Equal(HttpStatusCode.OK,response.StatusCode);var corrected=(await response.Content.ReadFromJsonAsync<TeacherEditor>())!;
+        Assert.Equal("shared",corrected.Note!.Status);Assert.Equal(2,corrected.Note.Version);Assert.Equal("A corrected discovery.",corrected.WorkingCopy!.NoteText);
+        Assert.Equal(shared.SharedAt,corrected.Note.SharedAt);Assert.Equal(draft.AuthorName,corrected.Note.AuthorName);Assert.Equal(draft.CreatedAt,corrected.Note.CreatedAt);
+        Assert.True(corrected.WorkingCopy.SavedAt>shared.SharedAt);
         await using var scope = test.Factory.Services.CreateAsyncScope();
         Assert.Single(await scope.ServiceProvider.GetRequiredService<PortalDbContext>().DailyUpdates.ToArrayAsync());
         Assert.Empty(test.Factory.Mail.Messages);
@@ -109,7 +112,7 @@ public class PortalTeacherHttpTests
         Assert.Equal(HttpStatusCode.BadRequest, (await test.Client.PutAsJsonAsync(Url(child.Id), Input(test, " \n\t", true, draft.Version))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await test.Client.PutAsJsonAsync(Url(child.Id), Input(test, new string('a', 2001), false, draft.Version))).StatusCode);
         var shared = (await Save(test, child.Id, Input(test, new string('a', 2000), true, draft.Version))).Note!;
-        Assert.Equal(HttpStatusCode.BadRequest, (await test.Client.PutAsJsonAsync(Url(child.Id), Input(test, " ", false, shared.Version))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await test.Client.PutAsJsonAsync(Url(child.Id), Input(test, " ", true, shared.Version))).StatusCode);
         Assert.Equal(2000, (await test.Client.GetFromJsonAsync<TeacherEditor>(Url(child.Id)))!.Note!.NoteText.Length);
     }
 
@@ -141,7 +144,8 @@ public class PortalTeacherHttpTests
         await using (var scope = test.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<PortalDbContext>();
-            var record = (await db.Students.FindAsync(child.Id))!; record.TeacherUserId = test.Pending.Id; await db.SaveChangesAsync();
+            db.StudentTeachers.RemoveRange(await db.StudentTeachers.Where(x => x.StudentId == child.Id).ToArrayAsync());
+            db.StudentTeachers.Add(new() { StudentId = child.Id, TeacherUserId = test.Pending.Id }); await db.SaveChangesAsync();
         }
         Assert.Equal(HttpStatusCode.NotFound, (await test.Client.GetAsync(Url(child.Id))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await test.Client.PutAsJsonAsync(Url(child.Id), Input(test, "Old teacher edit.", true, original.Version))).StatusCode);

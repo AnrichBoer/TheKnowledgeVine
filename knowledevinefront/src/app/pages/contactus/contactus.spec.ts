@@ -4,7 +4,6 @@ import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { BehaviorSubject, Subject } from 'rxjs';
 import { Contactus } from './contactus';
 import { EmailResponse, EmailService } from '../../services/email';
-import { OPEN_DAY } from '../../open-day.config';
 
 describe('Contactus', () => {
   let fixture: ComponentFixture<Contactus>;
@@ -36,10 +35,17 @@ describe('Contactus', () => {
     fixture.detectChanges();
   });
   it('shows validation errors instead of sending an empty enquiry', () => {
-    component.submitForm();
+    const first = fixture.nativeElement.querySelector('#contact-name') as HTMLInputElement;
+    const focus = spyOn(first, 'focus');
+    fixture.nativeElement.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     fixture.detectChanges();
     expect(sender.sendEmail).not.toHaveBeenCalled();
-    expect(fixture.nativeElement.querySelectorAll('mat-error').length).toBe(4);
+    expect(fixture.nativeElement.querySelectorAll('.field-error').length).toBe(4);
+    expect(focus).toHaveBeenCalled();
+    for (const control of fixture.nativeElement.querySelectorAll('[aria-invalid="true"]')) {
+      const error = fixture.nativeElement.querySelector('#' + control.getAttribute('aria-describedby'));
+      expect(error?.textContent.trim()).toBeTruthy();
+    }
   });
   it('rejects whitespace-only names and messages', () => {
     component.contactForm.setValue({ ...enquiry, name: '   ', message: '   ' });
@@ -54,6 +60,8 @@ describe('Contactus', () => {
     expect(sender.sendEmail).toHaveBeenCalledTimes(1);
     expect(component.sending()).toBeTrue();
     expect(fixture.nativeElement.querySelector('button[type="submit"]').disabled).toBeTrue();
+    expect(fixture.nativeElement.querySelector('form').getAttribute('aria-busy')).toBe('true');
+    expect([...fixture.nativeElement.querySelectorAll('input,textarea')].every((input: any) => input.readOnly)).toBeTrue();
   });
   it('retains the message and shows failure when the existing API returns false', () => {
     component.contactForm.setValue(enquiry);
@@ -88,7 +96,8 @@ describe('Contactus', () => {
     fixture.detectChanges();
     expect(component.status()).toBe('success');
     expect(component.contactForm.controls.message.value).toBe('');
-    expect(fixture.nativeElement.querySelectorAll('mat-error').length).toBe(0);
+    expect(fixture.nativeElement.querySelectorAll('.field-error').length).toBe(0);
+    expect(fixture.nativeElement.querySelectorAll('[aria-invalid="true"]').length).toBe(0);
   });
   it('recognises a successful response from the existing API', () => {
     component.contactForm.setValue(enquiry);
@@ -97,23 +106,18 @@ describe('Contactus', () => {
     response.complete();
     expect(component.status()).toBe('success');
   });
-  it('prefills an open day enquiry without sending it', () => {
+  it('uses the normal contact form for a retired open day enquiry link', () => {
     spyOn(Date, 'now').and.returnValue(Date.parse('2026-10-09T12:00:00+02:00'));
     params.next(convertToParamMap({ enquiry: 'open-day' }));
-    expect(component.contactForm.controls.message.value).toBe(OPEN_DAY.enquiryMessage);
-    expect(component.openDayEnquiry()).toBeTrue();
+    fixture.detectChanges();
+    expect(component.contactForm.controls.message.value).toBe('');
+    expect(fixture.nativeElement.querySelector('.contact-form-header').textContent).toContain('Let’s start a conversation.');
+    expect(fixture.nativeElement.querySelector('.visit-link').getAttribute('href')).toBe('contact#contact-enquiry');
     expect(sender.sendEmail).not.toHaveBeenCalled();
   });
-  it('preserves an existing draft when the open day link is used', () => {
-    spyOn(Date, 'now').and.returnValue(Date.parse('2026-10-09T12:00:00+02:00'));
+  it('preserves an existing draft when an old open day link is used', () => {
     component.contactForm.controls.message.setValue('My own enquiry');
     params.next(convertToParamMap({ enquiry: 'open-day' }));
     expect(component.contactForm.controls.message.value).toBe('My own enquiry');
-  });
-  it('does not prefill a promotion after it has expired', () => {
-    spyOn(Date, 'now').and.returnValue(Date.parse(OPEN_DAY.endsAt));
-    params.next(convertToParamMap({ enquiry: 'open-day' }));
-    expect(component.openDayEnquiry()).toBeFalse();
-    expect(component.contactForm.controls.message.value).toBe('');
   });
 });

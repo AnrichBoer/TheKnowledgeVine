@@ -27,6 +27,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:8082
       Portal__DataProtectionKeyPath: /var/lib/knowledgevine/keys
+      Portal__Photos__Path: /var/lib/knowledgevine/photos
       Portal__PublicUrl: https://www.knowledgevinemontessori.co.za
       Portal__TrustedProxyAddresses__0: 172.20.0.1
       Portal__Mail__Mode: Smtp

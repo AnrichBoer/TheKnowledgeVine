@@ -57,10 +57,13 @@ public class PortalWorkflowHttpTests
     private static async Task<TeacherNote> Save(AuthFixture t, Guid child, string text, bool share, int? version = null)
     {
         var today = DateOnly.FromDateTime(t.Factory.Clock.GetUtcNow().AddHours(2).DateTime);
+        t.Factory.Clock.Advance(TimeSpan.FromSeconds(1));
         var response = await t.Client.PutAsJsonAsync(NoteUrl(child), new SaveTeacherNoteRequest(today, text, share, version));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(response.Headers.CacheControl?.NoStore);
-        return (await response.Content.ReadFromJsonAsync<TeacherEditor>())!.Note!;
+        var saved=(await response.Content.ReadFromJsonAsync<TeacherEditor>())!.Note!;
+        if(share) await t.ApproveNote(saved.Id);
+        return saved;
     }
     private static SaveStudentRequest Edit(AdminStudent child, bool active)
         => new(child.FirstName, child.LastName, child.TeacherUserId, active, child.ParentIds, child.UpdatedAt, child.ParentIds);
@@ -118,11 +121,11 @@ public class PortalWorkflowHttpTests
         await Login(t, teacher, invited: true);
         var persisted = (await t.Client.GetFromJsonAsync<TeacherEditor>(NoteUrl(child.Id)))!.Note!;
         Assert.Equal(shared.Id, persisted.Id); Assert.Equal(shared.Version, persisted.Version);
-        var corrected = await Save(t, child.Id, Paragraphs + " A corrected detail.", false, persisted.Version);
+        var corrected = await Save(t, child.Id, Paragraphs + " A corrected detail.", true, persisted.Version);
         await Login(t, parent, invited: true);
         var visible = Assert.Single((await t.Client.GetFromJsonAsync<ParentFeed>(FeedUrl(child.Id)))!.Notes);
         Assert.Equal(corrected.NoteText, visible.NoteText); Assert.True(visible.IsEdited);
-        Assert.Equal(shared.SharedAt, visible.SharedAt); Assert.Equal("Demo Teacher", visible.AuthorName);
+        Assert.True(visible.SharedAt >= shared.SharedAt); Assert.Equal("Demo Teacher", visible.AuthorName);
         Assert.Equal(HttpStatusCode.Forbidden, (await t.Client.GetAsync(NoteUrl(child.Id))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await t.Client.GetAsync("/portal/admin/directory")).StatusCode);
 

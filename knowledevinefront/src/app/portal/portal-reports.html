@@ -1,0 +1,70 @@
+@if (!admin) {
+  <header class="family-header"><a routerLink="/portal/parent" aria-label="Knowledge Vine portal home"><img src="assets/images/knowledge-vine-brand.webp" alt="The Knowledge Vine Montessori" width="1039" height="378" /></a><div><span>{{ auth.session()?.name }}</span><button type="button" (click)="logout()" [disabled]="busy()">Sign out</button></div></header>
+  <nav class="family-nav" aria-label="Your portal views"><a routerLink="/portal/parent">Daily updates</a><a routerLink="/portal/parent/photos">Photos</a><a routerLink="/portal/parent/reports" class="selected" aria-current="page">Report cards</a><a routerLink="/portal/parent/alerts">Update alerts</a></nav>
+}
+<div class="report-content" [class.family-content]="!admin">
+  @if (admin && auth.session()?.roles?.includes('Admin')) {
+    <!-- The native picker must survive the roster refresh when the browser regains focus. -->
+    <input #pdfInput type="file" accept="application/pdf,.pdf" hidden (change)="selectFile($event)" />
+  }
+  <div class="heading"><div><p class="eyebrow">{{ admin ? 'A LITTLE RECORD OF THEIR GROWING' : 'LITTLE MILESTONES, SHARED WITH HOME' }}</p><h1>{{ admin ? 'Report cards' : 'Their growth, in your hands.' }}</h1><p class="intro">{{ admin ? 'Upload a PDF, check the student, then publish to their linked parents.' : 'Your child’s report cards, ready to read and keep.' }}</p></div><button type="button" (click)="load()" [disabled]="loading() || busy()">{{ loading() ? 'Refreshing…' : 'Refresh reports ↻' }}</button></div>
+  @if (error()) { <p class="message error" role="alert">{{ error() }}</p> }
+  @if (notice()) { <p class="message" role="status">{{ notice() }}</p> }
+  @if (loading()) { <p role="status">Checking the school’s latest reports…</p> }
+  @if (data(); as window) {
+    @if (admin) {
+      @if (window.cleanupPending) { <p class="message cleanup" role="status">{{ window.cleanupPending }} report {{ window.cleanupPending === 1 ? 'file is' : 'files are' }} awaiting automatic removal. Expired and withdrawn reports are already blocked. Any deletion failure is shown below and retried automatically.</p> }
+      <section class="filters" aria-label="Report period"><label>Year<input type="number" min="2000" max="2100" [formControl]="filterYear" [readonly]="busy()" /></label><label>Term<select [formControl]="filterTerm"><option [ngValue]="1">Term 1</option><option [ngValue]="2">Term 2</option><option [ngValue]="3">Term 3</option><option [ngValue]="4">Term 4</option></select></label><button type="button" (click)="load(true)" [disabled]="loading() || busy() || filterYear.invalid">Show reports</button></section>
+      <section class="prepare card" aria-labelledby="prepare-report-title">
+        <h2 id="prepare-report-title">{{ replacement() ? 'Prepare a corrected report' : 'Prepare a report' }}</h2>
+        @if (activeStudents().length) {
+          <div class="editor-grid"><form [formGroup]="form" (ngSubmit)="save()">
+            <label for="report-student">Student<select id="report-student" formControlName="studentId">@for (child of activeStudents(); track child.id) { <option [value]="child.id">{{ child.name }}</option> }</select></label>
+            <div class="period-fields"><label>Report year<input type="number" min="2000" max="2100" formControlName="academicYear" /></label><label>Term<select formControlName="term"><option [ngValue]="1">Term 1</option><option [ngValue]="2">Term 2</option><option [ngValue]="3">Term 3</option><option [ngValue]="4">Term 4</option></select></label></div>
+            <label for="report-title">Report title<input id="report-title" type="text" formControlName="title" maxlength="120" [readOnly]="busy()" /></label>
+            @if (form.controls.title.touched && (form.controls.title.invalid || !form.controls.title.value.trim())) { <p class="field-error">Enter a report title up to 120 characters.</p> }
+            @if (titleDirty()) { <button type="button" (click)="saveTitle()" [disabled]="busy() || form.controls.title.invalid || !form.controls.title.value.trim()">Save title</button> }
+            @if (!current()) {
+              <button type="button" class="file-picker" (click)="choosePdf()" [disabled]="busy()"><span class="pdf-icon" aria-hidden="true">PDF</span><span>{{ file()?.name ?? 'Choose a PDF report' }}<small>{{ file() ? bytes(file()!.size) : 'PDF only · Up to 10 MB · Up to 50 pages' }}</small></span></button>
+              @if (replacement(); as previous) { <p class="retention">This correction keeps the original deadline: <strong>{{ previous.expiresAt | date:'d MMMM y, HH:mm':'+0200' }} SAST</strong>.</p> }
+              <div class="actions"><button type="submit" class="primary" [disabled]="busy() || form.invalid || !file() || !form.controls.title.value.trim()">{{ busy() ? 'Checking and saving…' : 'Save draft' }}</button>@if (file() || replacement()) { <button type="button" (click)="start()" [disabled]="busy()">Start over</button> }</div>
+              <p class="help">The PDF is checked before it is saved. A saved draft stays private to administrators for up to seven days.</p>
+            } @else { <p class="help">The student and file are fixed for this draft. Use a new draft to choose a different student or PDF.</p><button type="button" (click)="start()" [disabled]="busy()">Prepare another report</button> }
+          </form>
+          <div class="preview-panel">
+            @if (current(); as report) {
+              <div class="paper"><span class="pdf-icon" aria-hidden="true">PDF</span><p class="eyebrow">KNOWLEDGE VINE MONTESSORI</p><h3>{{ report.studentName }}</h3><p>{{ report.title }}</p><p class="file-meta">{{ report.filename }} · {{ bytes(report.byteSize) }} · {{ report.pageCount }} {{ report.pageCount === 1 ? 'page' : 'pages' }}</p></div>
+              <div class="actions"><a class="button" [href]="api.url(report,'view')" target="_blank" rel="noopener noreferrer">Open PDF preview ↗</a><a class="text-link" [href]="api.url(report,'download')" target="_blank" rel="noopener noreferrer">Download PDF</a></div>
+              <p class="help">Publishing makes this report immediately available to the student’s linked parents.</p>
+              <label class="check"><input type="checkbox" [checked]="confirmed()" (change)="confirmed.set($any($event.target).checked)" [disabled]="busy() || titleDirty()" /><span>I confirm this report belongs to {{ report.studentName }}.</span></label>
+              <div class="actions"><button type="button" class="primary" (click)="publish()" [disabled]="!canPublish()">{{ busy() ? 'Saving…' : 'Publish report' }}</button><button type="button" (click)="withdraw.set(report)" [disabled]="busy()">Discard draft</button></div>
+              <p class="help">Draft available until {{ report.expiresAt | date:'d MMMM y, HH:mm':'+0200' }} SAST.</p>
+            } @else { <div class="preview-empty"><span class="pdf-icon" aria-hidden="true">PDF</span><h3>Publish a report</h3><p>Save the PDF as a draft, then confirm the student and select Publish report.</p></div> }
+          </div></div>
+          <p class="retention">Parents have <strong>30 days from first publication</strong> to view and download. The PDF is then deleted from the portal. Keep the school’s original separately.</p>
+        } @else { <p>Add an enrolled student before uploading a report.</p> }
+      </section>
+      <section aria-labelledby="term-reports-title"><h2 id="term-reports-title">Term {{ window.term }} reports · {{ window.academicYear }}</h2><div class="roster">
+        @for (child of window.children; track child.id) { <article class="student-row"><div class="student-name"><h3>{{ child.name }}</h3>@if (!child.isActive) { <span class="badge">Left school</span> }</div>
+          @if (latest(child.id); as report) { <div><strong>{{ report.title }}</strong><p class="file-meta">{{ bytes(report.byteSize) }} · {{ report.pageCount }} {{ report.pageCount === 1 ? 'page' : 'pages' }}</p></div><div><span class="badge" [class.available]="report.status==='published' && report.fileAvailable" [class.draft]="report.status==='draft'">{{ label(report) }}</span><p class="file-meta">{{ report.status==='draft' ? 'Draft expires' : 'Download deadline' }}<br />{{ report.expiresAt | date:'d MMM y, HH:mm':'+0200' }} SAST</p>@if (report.cleanupError) { <p class="field-error">{{ report.cleanupError }}</p> }</div><div class="row-actions">
+            @if (report.status==='draft' && report.fileAvailable && child.isActive) { <button type="button" (click)="edit(report)" [disabled]="busy()">Continue draft</button> }
+            @if (report.status==='published' && report.fileAvailable) { <a [href]="api.url(report,'view')" target="_blank" rel="noopener noreferrer">View PDF ↗</a> }
+            @if (report.canReplace) { <button type="button" (click)="replace(report)" [disabled]="busy()">Replace</button> }
+            @if (report.status==='published' || report.status==='draft') { <button type="button" (click)="withdraw.set(report)" [disabled]="busy()">{{ report.status==='draft' ? 'Discard' : 'Withdraw' }}</button> }
+          </div> } @else { <span class="badge">Not uploaded</span><p class="help">No report for this term yet.</p><button type="button" (click)="startFor(child.id)" [disabled]="busy() || !child.isActive">Add report</button> }
+        </article> } @empty { <p class="empty">No students for this report period.</p> }
+      </div></section>
+      @if (window.reports.length) { <details class="history"><summary>Report history and deletion status</summary><p class="help">Only metadata is retained. Deleted PDFs cannot be opened or recovered here.</p>@for (report of window.reports; track report.id) { <div class="history-row"><span>{{ report.studentName }} · {{ report.title }}</span><span>{{ label(report) }} · {{ report.fileAvailable ? 'PDF available' : 'PDF unavailable' }}</span>@if (report.cleanupError) { <span class="field-error">{{ report.cleanupError }}</span> }</div> }</details> }
+    } @else {
+      @if (window.children.length) { <label class="child-picker" for="report-child">Your child<select id="report-child" [value]="selectedChild()" (change)="selectedChild.set($any($event.target).value)">@for (child of window.children; track child.id) { <option [value]="child.id">{{ child.name }}</option> }</select></label>
+        <section class="family-reports" aria-label="Your child’s report cards">
+          @for (report of visibleReports(); track report.id) { <article class="card family-report"><div class="report-top"><span class="pdf-icon" aria-hidden="true">PDF</span><div><h2>{{ report.title }}</h2><p class="child-name">{{ report.studentName }}</p><p class="file-meta">Published {{ report.publishedAt | date:'d MMMM y':'+0200' }} · PDF · {{ bytes(report.byteSize) }}</p></div><span class="badge available">Available</span></div>
+            <div class="actions"><a class="button primary" [href]="api.url(report,'view')" target="_blank" rel="noopener noreferrer">View report ↗</a><a class="button" [href]="api.url(report,'download')" target="_blank" rel="noopener noreferrer">↓ Download PDF</a></div>
+            <div class="retention"><strong>Download by {{ report.expiresAt | date:'d MMMM y, HH:mm':'+0200' }} SAST</strong><p>Report cards are available for 30 days from first publication. Please save your copy before this date.</p></div><p class="private-note">Private to your child’s linked family.</p>
+          </article> } @empty { <div class="empty"><span class="pdf-icon" aria-hidden="true">PDF</span><h2>A little milestone is on its way.</h2><p>No report cards are currently available for this child. Once the school publishes one, you’ll find it here for 30 days.</p></div> }
+        </section><p class="help centered">Can’t open the preview? Download the PDF and open it on your phone. Copies you save stay on your device after the portal copy expires.</p>
+      } @else { <section class="empty"><h2>No children linked yet</h2><p>The school will link your enrolled children to this account. Contact the school if you need help.</p></section> }
+    }
+  }
+</div>
+@if (withdraw(); as report) { <div class="confirmation" role="alertdialog" aria-modal="true" cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="!busy() && withdraw.set(null)" aria-labelledby="withdraw-report-title" aria-describedby="withdraw-report-description"><h2 id="withdraw-report-title">{{ report.status==='draft' ? 'Discard this draft?' : 'Withdraw this report?' }}</h2><p id="withdraw-report-description">{{ report.studentName }} · {{ report.title }}. Further access will stop and the PDF will be queued for deletion. Copies already downloaded cannot be recalled.</p><div class="actions"><button type="button" (click)="withdraw.set(null)" [disabled]="busy()">Keep report</button><button type="button" class="primary" (click)="confirmWithdraw()" [disabled]="busy()">{{ busy() ? 'Saving…' : 'Confirm withdrawal' }}</button></div></div> }

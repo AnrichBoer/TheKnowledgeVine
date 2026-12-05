@@ -1,14 +1,22 @@
 import { Routes } from '@angular/router';
-import { portalEntryGuard, portalGuard, portalLoginGuard, teacherUnsavedGuard } from './portal-guards';
+import { alertUnsavedGuard,portalEntryGuard, portalGuard, portalLoginGuard, teacherUnsavedGuard, reminderUnsavedGuard, reviewUnsavedGuard, parentMessageUnsavedGuard, photoUnsavedGuard, reportUnsavedGuard } from './portal-guards';
 
 export const portalRoutes: Routes = [
+  { path: 'privacy', loadComponent: () => import('./portal-legal').then(m => m.PortalLegalPage), data: { document: 'privacy' }, title: 'Privacy Notice' },
+  { path: 'terms', loadComponent: () => import('./portal-legal').then(m => m.PortalLegalPage), data: { document: 'terms' }, title: 'Parent Portal Terms of Use' },
   { path: '', pathMatch: 'full', canActivate: [portalEntryGuard], loadComponent: () => import('./portal-home').then(m => m.PortalHome), title: 'Portal' },
   { path: 'login', canActivate: [portalLoginGuard], loadComponent: () => import('./portal-login').then(m => m.PortalLogin), title: 'Portal Sign In' },
   { path: 'forgot-password', loadComponent: () => import('./portal-password').then(m => m.PortalPassword), data: { mode: 'recovery' }, title: 'Password Help' },
   { path: 'setup-password', loadComponent: () => import('./portal-password').then(m => m.PortalPassword), data: { mode: 'setup' }, title: 'Set Up Password' },
   { path: 'reset-password', loadComponent: () => import('./portal-password').then(m => m.PortalPassword), data: { mode: 'reset' }, title: 'Reset Password' },
   { path: 'admin', canActivate: [portalGuard], data: { role: 'Admin' }, loadComponent: () => import('./portal-admin').then(m => m.PortalAdmin), title: 'School Administration', children: [
-    { path: '', pathMatch: 'full', redirectTo: 'students' },
+    { path: '', pathMatch: 'full', redirectTo: 'today' },
+    {path:'today',canDeactivate:[reminderUnsavedGuard],loadComponent:()=>import('./portal-admin-today').then(m=>m.PortalAdminToday),title:'Today at School'},
+    { path: 'daily-notes', canDeactivate: [reminderUnsavedGuard], loadComponent: () => import('./portal-admin-notes').then(m => m.PortalAdminNotes), title: 'Daily Note Overview' },
+    { path: 'daily-notes/:id', canDeactivate: [reviewUnsavedGuard], loadComponent: () => import('./portal-admin-review').then(m=>m.PortalAdminReview), title:'Review Daily Update' },
+    { path:'photos',canDeactivate:[photoUnsavedGuard],data:{photoRole:'Admin'},loadComponent:()=>import('./portal-photos').then(m=>m.PortalPhotos),title:'Weekly Photo Review' },
+    { path:'reports',canDeactivate:[reportUnsavedGuard],data:{reportRole:'Admin'},loadComponent:()=>import('./portal-reports').then(m=>m.PortalReports),title:'Student Report Cards' },
+    { path: 'parent-notes', loadComponent: () => import('./portal-parent-messages').then(m => m.PortalAdminParentMessages), title: 'Notes from Parents' },
     { path: 'accounts', data: { view: 'accounts' }, loadComponent: () => import('./portal-admin-workspace').then(m => m.PortalAdminWorkspace), title: 'School Accounts' },
     { path: 'accounts/new/teacher', data: { view: 'teacher' }, loadComponent: () => import('./portal-admin-workspace').then(m => m.PortalAdminWorkspace), title: 'Add Teacher' },
     { path: 'accounts/new/parent', data: { view: 'parent' }, loadComponent: () => import('./portal-admin-workspace').then(m => m.PortalAdminWorkspace), title: 'Add Parent' },
@@ -17,7 +25,11 @@ export const portalRoutes: Routes = [
     { path: 'students/new', data: { view: 'student' }, loadComponent: () => import('./portal-admin-workspace').then(m => m.PortalAdminWorkspace), title: 'Add Student' },
     { path: 'students/:id', data: { view: 'student' }, loadComponent: () => import('./portal-admin-workspace').then(m => m.PortalAdminWorkspace), title: 'Manage Student' },
   ] },
+  {path:'teacher/photos',canActivate:[portalGuard],canDeactivate:[photoUnsavedGuard],data:{role:'Teacher',photoRole:'Teacher'},loadComponent:()=>import('./portal-photos').then(m=>m.PortalPhotos),title:'Share Weekly Photos'},
+  {path:'parent/alerts',canActivate:[portalGuard],canDeactivate:[alertUnsavedGuard],data:{role:'Parent'},loadComponent:()=>import('./portal-parent-alerts').then(m=>m.PortalParentAlerts),title:'Your Update Alerts'},
+  {path:'parent/reports',canActivate:[portalGuard],canDeactivate:[reportUnsavedGuard],data:{role:'Parent',reportRole:'Parent'},loadComponent:()=>import('./portal-reports').then(m=>m.PortalReports),title:'Your Child’s Report Cards'},
+  {path:'parent/photos',canActivate:[portalGuard],canDeactivate:[photoUnsavedGuard],data:{role:'Parent',photoRole:'Parent'},loadComponent:()=>import('./portal-photos').then(m=>m.PortalPhotos),title:'This Week’s Photos'},
   { path: 'teacher', canActivate: [portalGuard], canDeactivate: [teacherUnsavedGuard], data: { role: 'Teacher' }, loadComponent: () => import('./portal-teacher').then(m => m.PortalTeacher), title: 'Teacher Daily Updates' },
   { path: 'teacher/students/:id', canActivate: [portalGuard], canDeactivate: [teacherUnsavedGuard], data: { role: 'Teacher' }, loadComponent: () => import('./portal-teacher').then(m => m.PortalTeacher), title: 'Write Daily Update' },
-  { path: 'parent', canActivate: [portalGuard], data: { role: 'Parent' }, loadComponent: () => import('./portal-parent').then(m => m.PortalParent), title: 'Your Child’s Daily Updates' },
+  { path: 'parent', canActivate: [portalGuard], canDeactivate:[parentMessageUnsavedGuard], data: { role: 'Parent' }, loadComponent: () => import('./portal-parent').then(m => m.PortalParent), title: 'Your Child’s Daily Updates' },
 ];

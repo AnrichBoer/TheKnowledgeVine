@@ -1,60 +1,106 @@
-<div class="main">
-  <div class="banner">
-    <div class="banner-container">
-      <h1 class="banner-header">Our Story</h1>
-      <div class="banner-text">
-        Knowledge Vine Montessori was created from a deep passion for nurturing children in a calm,
-        respectful, and inspiring environment. We believe that early childhood is a time of wonder,
-        curiosity, and growth, and every child deserves the space to develop at their own pace.
+<div class="about-page">
+  <section class="introduction wrap" aria-labelledby="about-title">
+    <div class="introduction-copy">
+      <div class="introduction-heading">
+        <p class="eyebrow">A little about Knowledge Vine</p>
+        <h1 id="about-title">Small beginnings.<br /><em>Lifelong curiosity.</em></h1>
+        <p class="lead">
+          A small Montessori community in Atlasville, where children are known, cared for, and given
+          room to grow into themselves.
+        </p>
       </div>
+      <div class="meet-kaylynn">
+        <p class="eyebrow">The heart of our school</p>
+        <h2>Meet Kaylynn.</h2>
+        <p>
+          Our headmistress, Kaylynn, leads the school’s Montessori approach with a focus on
+          independence, curiosity, and a caring environment for every child.
+        </p>
+        <p>
+          At Knowledge Vine, we believe that learning begins with feeling safe and understood.
+          We make space for little discoveries, individual rhythms, and the confidence that comes
+          from “I can do it myself.”
+        </p>
+      </div>
+      <a class="visit-link" routerLink="/contact">Come and meet us <span aria-hidden="true">↗</span></a>
     </div>
-  </div>
+    <figure class="portrait">
+      <img
+        src="assets/images/kaylynn-headmistress.jpg"
+        alt="Kaylynn, headmistress of Knowledge Vine Montessori"
+        width="1200"
+        height="1600"
+        fetchpriority="high"
+        decoding="async"
+      />
+      <figcaption><strong>Kaylynn</strong><span>Headmistress · Knowledge Vine Montessori</span></figcaption>
+    </figure>
+  </section>
 
-  <div class="block">
-    <div class="block-con">
-      <div class="block-row">
-        <div class="block-row-card">
-          <h2 class="block-row-card-header">Our Vision</h2>
-          <div class="block-row-card-par">
-            Our vision is to cultivate confident, independent, and compassionate individuals who
-            carry a lifelong love of learning. We strive to create an environment where each child’s
-            unique potential is recognised and nurtured, preparing them not only for school, but for
-            life.
-          </div>
-        </div>
-        <div class="block-row-card">
-          <h2 class="block-row-card-header">Our Mission</h2>
-          <div class="block-row-card-par">
-            Our mission is to provide a thoughtfully prepared Montessori environment that supports
-            each child’s natural development. Through hands-on learning, guided independence, and
-            meaningful relationships, we aim to foster confidence, curiosity, and a strong sense of
-            self in every child.
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
+  <app-about-qualification />
 
-  <div class="envr">
-    <div class="envr-container">
-      <h2 class="envr-header">The Prepared Environment</h2>
-      <div class="envr-image">
-        <img
-          src="assets/images/Env.webp"
-          alt="A thoughtfully prepared Montessori classroom with hands-on learning materials"
-          loading="lazy"
-          decoding="async"
-          width="1000"
-          height="667"
-        />
+  <section class="approach wrap" aria-labelledby="approach-title">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">What matters here</p>
+        <h2 id="approach-title">Growing confidence,<br /><em>one discovery at a time.</em></h2>
       </div>
-      <div class="envr-par">
-        Montessori education begins with a carefully prepared environment designed to support each
-        child’s natural development. Our classrooms are calm, beautiful, and intentionally arranged
-        with hands-on materials that encourage independence, focus, and a love for learning. Every
-        element has a purpose, creating a space where children feel secure, capable, and free to
-        explore.
+      <p>
+        Our vision is for confident, independent, compassionate children who carry a love of learning
+        into life. These are the everyday things that help us get there.
+      </p>
+    </div>
+    <ol class="principles">
+      <li><span class="number" aria-hidden="true">01</span><h3>Follow their curiosity.</h3><p>Hands-on materials and time to explore let children discover, practise, and understand at their own pace.</p></li>
+      <li><span class="number" aria-hidden="true">02</span><h3>Make room for independence.</h3><p>Little choices and everyday responsibilities help children feel capable, building confidence one small success at a time.</p></li>
+      <li><span class="number" aria-hidden="true">03</span><h3>Begin with connection.</h3><p>Respectful relationships and individual attention create a sense of belonging, with kindness at the heart of our community.</p></li>
+    </ol>
+  </section>
+
+  <section class="environment wrap" aria-labelledby="environment-title">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">A space with purpose</p>
+        <h2 id="environment-title">The room matters.<br /><em>So does the feeling.</em></h2>
+      </div>
+      <div>
+        <p>
+          Our prepared environment brings together thoughtfully arranged materials, calm spaces,
+          and opportunities to do things independently.
+        </p>
+        <p>
+          Each detail has a purpose: to help children feel secure, become absorbed in their work,
+          and experience the joy of discovering something for themselves.
+        </p>
       </div>
     </div>
-  </div>
+    <div class="environment-photos" role="group" aria-label="Inside our school">
+      <img
+        src="assets/images/knowledge-vine-classroom.jpg"
+        alt="Knowledge Vine Montessori classroom with a colourful world map, reading corner and low learning shelves"
+        width="1280"
+        height="960"
+        loading="lazy"
+        decoding="async"
+      />
+      <img
+        src="assets/images/knowledge-vine-learning-shelves.jpg"
+        alt="Hands-on learning materials arranged on child-height shelves at Knowledge Vine Montessori"
+        width="1280"
+        height="960"
+        loading="lazy"
+        decoding="async"
+      />
+    </div>
+  </section>
+
+  <section class="come-visit" aria-labelledby="visit-title">
+    <div class="wrap visit-content">
+      <p class="eyebrow">There’s nothing like a visit</p>
+      <h2 id="visit-title">Come and get a feeling for our school.</h2>
+      <p>Meet Kaylynn, explore our learning spaces, and ask all the questions on your mind.</p>
+      <a class="visit-link" routerLink="/contact">Let’s arrange a visit <span aria-hidden="true">↗</span></a>
+      <span class="location">2 Geelvink Street · Atlasville, Boksburg</span>
+    </div>
+  </section>
 </div>

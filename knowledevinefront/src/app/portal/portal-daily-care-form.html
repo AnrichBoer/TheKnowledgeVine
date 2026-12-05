@@ -1,0 +1,48 @@
+<section class="daily-care" aria-label="Daily care observations">
+  <div class="care-heading"><p class="eyebrow">THE LITTLE THINGS THAT MATTER</p><h2>Everyday care</h2><p>Tap what applies today. Leave anything you haven’t recorded blank.</p></div>
+  <fieldset [disabled]="disabled()" class="care-section">
+    <legend><span aria-hidden="true">01</span> Potty / nappy</legend>
+    <p class="help">Choose all observations that apply across the day.</p>
+    <div class="choices">
+      @for (option of pottyOptions; track option.value) {
+        <label class="choice" [class.picked]="value().potty.includes(option.value)"><input type="checkbox" [checked]="value().potty.includes(option.value)" (change)="toggle('potty',option.value,$any($event.target).checked)" />{{ option.label }}</label>
+      }
+    </div>
+    <div class="potty-details"><label class="field">Changes / visits<input type="number" inputmode="numeric" min="0" max="99" step="1" [value]="value().changesVisits ?? ''" (input)="patch('changesVisits',$any($event.target).value === '' ? null : +$any($event.target).value)" placeholder="e.g. 3" /></label><label class="field">Potty / nappy notes <span>(optional)</span><textarea rows="2" maxlength="300" autocomplete="off" [value]="value().pottyNotes" (input)="patch('pottyNotes',$any($event.target).value)" placeholder="Anything else to share"></textarea></label></div>
+  </fieldset>
+  <fieldset [disabled]="disabled()" class="care-section">
+    <legend><span aria-hidden="true">02</span> Food</legend>
+    <p class="help">How much did they eat? Choose one option for each meal.</p>
+    @for (meal of meals; track meal.key) {
+      <div class="meal-row" role="group" [attr.aria-label]="meal.label"><h3>{{ meal.label }}</h3><div class="meal-choices">
+        @for (option of mealOptions; track option.value) {
+          <label class="choice" [class.picked]="value()[meal.key] === option.value"><input type="radio" [name]="'care-' + meal.key" [attr.aria-label]="meal.label + ': ' + option.label" [checked]="value()[meal.key] === option.value" (change)="patch(meal.key,option.value)" />{{ option.label }}</label>
+        }
+      </div></div>
+    }
+  </fieldset>
+  <fieldset [disabled]="disabled()" class="care-section">
+    <legend><span aria-hidden="true">03</span> Mood</legend>
+    <p class="help">Little feelings can change. Choose all that apply.</p>
+    <div class="choices">
+      @for (option of moodOptions; track option.value) {
+        <label class="choice" [class.picked]="value().moods.includes(option.value)"><input type="checkbox" [checked]="value().moods.includes(option.value)" (change)="toggle('moods',option.value,$any($event.target).checked)" />{{ option.label }}</label>
+      }
+    </div>
+    @if (value().moods.includes('other')) { <label class="field other-mood">Other mood <span>(optional)</span><input type="text" maxlength="120" autocomplete="off" [value]="value().moodOther" (input)="patch('moodOther',$any($event.target).value)" placeholder="A few words about how they felt" /></label> }
+  </fieldset>
+  <fieldset [disabled]="disabled()" class="care-section nap-section">
+    <legend><span aria-hidden="true">04</span> Nap</legend>
+    <div class="choices">
+      @for (option of napOptions; track option.value) {
+        <label class="choice" [class.picked]="value().nap === option.value"><input type="radio" name="care-nap" [checked]="value().nap === option.value" (change)="chooseNap(option.value)" />{{ option.label }}</label>
+      }
+    </div>
+    @if (value().nap === 'slept') {
+      <div class="nap-times"><label class="field">Nap start <span>(SAST)</span><input type="time" step="60" [value]="value().napStart ?? ''" (input)="patch('napStart',$any($event.target).value || null)" /></label><span class="to" aria-hidden="true">to</span><label class="field">Nap end <span>(SAST)</span><input type="time" step="60" [value]="value().napEnd ?? ''" (input)="patch('napEnd',$any($event.target).value || null)" /></label></div>
+      <p class="help">Times are optional. If you record a time, complete both before sharing.</p>
+      @if (timeHint()) { <p class="time-hint">Add both times before sharing, or save what you have as a draft.</p> }
+    }
+  </fieldset>
+  @if (error()) { <p class="care-error" role="alert">{{ error() }}</p> }
+</section>

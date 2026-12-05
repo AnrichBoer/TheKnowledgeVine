@@ -17,7 +17,7 @@ export const routes: Routes = [
     title: 'About Us',
     data: {
       description:
-        'Learn about Knowledge Vine Montessori, our vision, and our thoughtfully prepared environment for child-led learning in Boksburg.',
+        'Meet Kaylynn, headmistress of Knowledge Vine Montessori in Atlasville, Boksburg. Discover her Montessori training and our caring approach to early learning.',
     },
   },
   {

@@ -1,9 +1,21 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, CanDeactivateFn, Router } from '@angular/router';
+import type { PortalPhotos } from './portal-photos';
+import type { PortalReports } from './portal-reports';
+import type { PortalParentAlerts } from './portal-parent-alerts';
+import type { PortalParent } from './portal-parent';
 import type { PortalTeacher } from './portal-teacher';
+import type { PortalAdminReview } from './portal-admin-review';
+import type { PortalAdminNotes } from './portal-admin-notes';
 import { PortalAuth, PortalRole } from './portal-auth';
 
+export const alertUnsavedGuard: CanDeactivateFn<PortalParentAlerts> = component => component.mayLeave();
+export const photoUnsavedGuard: CanDeactivateFn<PortalPhotos> = component => component.mayLeave();
+export const reportUnsavedGuard: CanDeactivateFn<PortalReports> = component => component.mayLeave();
+export const parentMessageUnsavedGuard: CanDeactivateFn<PortalParent> = component => component.mayLeave();
+export const reviewUnsavedGuard: CanDeactivateFn<PortalAdminReview> = component => component.mayLeave();
 export const teacherUnsavedGuard: CanDeactivateFn<PortalTeacher> = component => component.mayLeave();
+export const reminderUnsavedGuard: CanDeactivateFn<PortalAdminNotes> = component => component.mayLeave();
 
 export const portalGuard: CanActivateFn = async route => {
   const auth = inject(PortalAuth);
