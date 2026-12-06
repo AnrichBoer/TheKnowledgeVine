@@ -1,4 +1,5 @@
 import { Component, DestroyRef, ElementRef, inject, signal, ViewChild, ChangeDetectionStrategy } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   FormBuilder,
   FormGroupDirective,
@@ -37,6 +38,7 @@ export class Contactus {
     ],
     email: ['', [Validators.required, Validators.email, Validators.maxLength(254)]],
     message: ['', [Validators.required, notBlank, Validators.maxLength(4000)]],
+    companyWebsite: [''],
   });
 
   fieldError(name: keyof EmailRequest) {
@@ -56,11 +58,14 @@ export class Contactus {
       return;
     }
     const values = this.contactForm.getRawValue();
+    const typedWebsite = values.companyWebsite.trim();
+    const domWebsite = this.host.nativeElement.querySelector<HTMLInputElement>('#contact-company')?.value.trim() ?? '';
     const payload = {
       name: values.name.trim(),
       contactNumber: values.contactNumber.trim(),
       email: values.email.trim(),
       message: values.message.trim(),
+      companyWebsite: typedWebsite || domWebsite,
     };
     this.sending.set(true);
     this.emailService
@@ -83,8 +88,21 @@ export class Contactus {
           this.contactForm.reset();
           this.formDirective?.resetForm(this.contactForm.getRawValue());
         },
-        error: () => this.showFailure(),
+        error: (error: unknown) => {
+          if (error instanceof HttpErrorResponse && error.status === 429) {
+            this.showRateLimit();
+            return;
+          }
+          this.showFailure();
+        },
       });
+  }
+
+  private showRateLimit() {
+    this.status.set('error');
+    this.feedback.set(
+      'You’ve sent several enquiries recently. Please wait a little while and try again, or call us on 061 304 1993.',
+    );
   }
 
   private showFailure() {

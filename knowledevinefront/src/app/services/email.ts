@@ -6,6 +6,7 @@ export interface EmailRequest {
   contactNumber: string;
   email: string;
   message: string;
+  companyWebsite?: string;
 }
 export type EmailResponse = boolean | { success: boolean; message?: string };
 

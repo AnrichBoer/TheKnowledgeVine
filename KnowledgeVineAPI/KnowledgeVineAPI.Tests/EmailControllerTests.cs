@@ -56,6 +56,37 @@ public class EmailControllerTests
     }
 
     [Fact]
+    public async Task HoneypotReturnsSuccessWithoutSendingEmail()
+    {
+        var sent = false;
+        var request = ValidRequest();
+        request.CompanyWebsite = "https://spam.example";
+        var result = Assert.IsType<OkObjectResult>(await Controller(() =>
+        {
+            sent = true;
+            return Task.FromResult(true);
+        }).SendEmail(request));
+        Assert.Equal(200, result.StatusCode);
+        Assert.False(sent);
+        Assert.Contains("\"success\":true", System.Text.Json.JsonSerializer.Serialize(result.Value));
+    }
+
+    [Fact]
+    public async Task BlankHoneypotStillSendsTheEnquiry()
+    {
+        var sent = false;
+        var request = ValidRequest();
+        request.CompanyWebsite = "   ";
+        var result = Assert.IsType<OkObjectResult>(await Controller(() =>
+        {
+            sent = true;
+            return Task.FromResult(true);
+        }).SendEmail(request));
+        Assert.Equal(200, result.StatusCode);
+        Assert.True(sent);
+    }
+
+    [Fact]
     public void RejectsOversizedMessages()
     {
         var request = ValidRequest(); request.Message = new string('x', 4001);

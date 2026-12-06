@@ -73,6 +73,15 @@ namespace KnowledgeVineAPI
                     {
                         PermitLimit = 20, Window = TimeSpan.FromMinutes(5), QueueLimit = 0, AutoReplenishment = true
                     }));
+                // RemoteIpAddress is the real client only after UseForwardedHeaders, which accepts
+                // X-Forwarded-For from Portal:TrustedProxyAddresses (and the framework's loopback proxies).
+                var contactBurst = ContactLimit(builder.Configuration, "ContactForm:BurstLimit", 3);
+                var contactBurstMinutes = ContactLimit(builder.Configuration, "ContactForm:BurstWindowMinutes", 10);
+                var contactHourly = ContactLimit(builder.Configuration, "ContactForm:HourlyLimit", 10);
+                var contactHourlyMinutes = ContactLimit(builder.Configuration, "ContactForm:HourlyWindowMinutes", 60);
+                options.AddPolicy("contact-form", context => RateLimitPartition.Get(ContactClientAddress(context), _ =>
+                    new ContactWindowLimiter(contactBurst, TimeSpan.FromMinutes(contactBurstMinutes),
+                        contactHourly, TimeSpan.FromMinutes(contactHourlyMinutes))));
             });
 
             builder.Services.AddCors(options =>
@@ -135,6 +144,19 @@ namespace KnowledgeVineAPI
 
             await app.RunAsync();
             return 0;
+        }
+
+        private static int ContactLimit(IConfiguration configuration, string key, int fallback)
+        {
+            var value = configuration.GetValue(key, fallback);
+            return value > 0 ? value : fallback;
+        }
+
+        private static string ContactClientAddress(HttpContext context)
+        {
+            var address = context.Connection.RemoteIpAddress;
+            if (address is null) return "unknown";
+            return (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).ToString();
         }
     }
 }
