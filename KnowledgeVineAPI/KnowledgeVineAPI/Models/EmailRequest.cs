@@ -15,4 +15,7 @@ public class EmailRequest
 
     [Required, StringLength(4000)]
     public string Message { get; set; } = string.Empty;
+
+    // Left blank by the contact form. A value means the submission was automated.
+    public string? CompanyWebsite { get; set; }
 }

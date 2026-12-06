@@ -1,6 +1,7 @@
 using KnowledgeVineAPI.Models;
 using KnowledgeVineAPI.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace KnowledgeVineAPI.Controllers;
 
@@ -9,8 +10,15 @@ namespace KnowledgeVineAPI.Controllers;
 public class EmailController(IEmailService emailService, ILogger<EmailController> logger) : ControllerBase
 {
     [HttpPost("SendEmail")]
+    [EnableRateLimiting("contact-form")]
     public async Task<IActionResult> SendEmail([FromBody] EmailRequest request)
     {
+        if (!string.IsNullOrWhiteSpace(request.CompanyWebsite))
+        {
+            logger.LogInformation("Discarded a contact enquiry that filled the unused website field");
+            return Ok(new { success = true });
+        }
+
         try
         {
             if (!await emailService.SendEmailAsync(request))

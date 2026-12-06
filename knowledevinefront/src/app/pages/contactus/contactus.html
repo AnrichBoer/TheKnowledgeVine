@@ -34,6 +34,10 @@
       <h2 class="contact-form-header" id="enquiry-title">Let’s start a conversation.</h2>
       <p class="form-intro">Have a question or want to visit? Send us a message.</p>
       <form [formGroup]="contactForm" (ngSubmit)="submitForm()" [attr.aria-busy]="sending()">
+        <div class="sr-only honeypot" aria-hidden="true">
+          <label for="contact-company">Company website</label>
+          <input id="contact-company" name="companyWebsite" formControlName="companyWebsite" tabindex="-1" autocomplete="off" [readonly]="sending()" />
+        </div>
         <div class="form-row">
           <div class="field"><label for="contact-name">Your name</label><input id="contact-name" formControlName="name" autocomplete="name" maxlength="100" required [readonly]="sending()" [attr.aria-invalid]="fieldError('name')" [attr.aria-describedby]="fieldError('name') ? 'contact-name-error' : null" />
             @if (fieldError('name')) { <small class="field-error" id="contact-name-error">Please enter your name (up to 100 characters).</small> }

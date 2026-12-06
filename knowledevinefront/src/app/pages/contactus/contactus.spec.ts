@@ -1,4 +1,5 @@
 import { provideZonelessChangeDetection } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { BehaviorSubject, Subject } from 'rxjs';
@@ -16,6 +17,7 @@ describe('Contactus', () => {
     contactNumber: '0613041993',
     email: 'parent@example.com',
     message: 'Can we arrange a visit?',
+    companyWebsite: '',
   };
   beforeEach(async () => {
     sender = jasmine.createSpyObj<EmailService>('EmailService', ['sendEmail']);
@@ -105,6 +107,39 @@ describe('Contactus', () => {
     response.next(true);
     response.complete();
     expect(component.status()).toBe('success');
+  });
+  it('keeps the enquiry and explains when too many were sent', () => {
+    component.contactForm.setValue(enquiry);
+    component.submitForm();
+    response.error(new HttpErrorResponse({ status: 429 }));
+    fixture.detectChanges();
+    expect(component.status()).toBe('error');
+    expect(component.contactForm.getRawValue()).toEqual(enquiry);
+    expect(component.sending()).toBeFalse();
+    const feedback = fixture.nativeElement.querySelector('[role="status"]').textContent;
+    expect(feedback).toContain('wait a little while');
+    expect(feedback).toContain('061 304 1993');
+  });
+  it('keeps the service failure message for other HTTP errors', () => {
+    component.contactForm.setValue(enquiry);
+    component.submitForm();
+    response.error(new HttpErrorResponse({ status: 503 }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="status"]').textContent).toContain('could not send');
+  });
+  it('posts the hidden website field and keeps it out of the tab order', () => {
+    const honeypot = fixture.nativeElement.querySelector('#contact-company') as HTMLInputElement;
+    const wrapper = honeypot.closest('.honeypot') as HTMLElement;
+    expect(honeypot.getAttribute('tabindex')).toBe('-1');
+    expect(honeypot.getAttribute('autocomplete')).toBe('off');
+    expect(wrapper.getAttribute('aria-hidden')).toBe('true');
+    expect(getComputedStyle(honeypot).display).not.toBe('none');
+    expect(getComputedStyle(wrapper).display).not.toBe('none');
+    expect(getComputedStyle(wrapper).position).toBe('absolute');
+    component.contactForm.setValue(enquiry);
+    honeypot.value = 'https://spam.example';
+    component.submitForm();
+    expect(sender.sendEmail).toHaveBeenCalledWith({ ...enquiry, companyWebsite: 'https://spam.example' });
   });
   it('uses the normal contact form for a retired open day enquiry link', () => {
     spyOn(Date, 'now').and.returnValue(Date.parse('2026-10-09T12:00:00+02:00'));
