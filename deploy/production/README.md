@@ -25,9 +25,17 @@ CI pushes `linux/amd64` images only after a push to `master` when the Angular an
 | api | `ghcr.io/anrichboer/knowledgevine-api` |
 | web | `ghcr.io/anrichboer/knowledgevine-web` |
 
+The web image starts from `nginx:1.31.10-alpine` at digest `sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae`. It copies the built browser files to `/usr/share/nginx/html` and `deploy/production/web/nginx.conf` to `/etc/nginx/conf.d/default.conf`. It does not use a previous web image as its base.
+
 The API image has no `appsettings` files. Connection strings, SMTP, and the public site URL come from `.local/production/api.env` and the Compose `environment` block at container start. The portal calls relative `/api` paths. School nginx on the host sends the site to web on **127.0.0.1:8083** and the API on **127.0.0.1:8082**. Nothing in the Angular build is an environment-specific API origin.
 
-On the server, edit `/root/KnowledgeVine/docker-compose.yml` by hand. Replace only the api and web `image:` lines and delete their `build:` blocks. Do not replace that file with the repo copy. Leave service names `api`, `web`, and `db`, project name `knowledgevine`, host ports, environment variable names (including `Portal__TrustedProxyAddresses__0` and any `ContactForm__*` entries), networks, and volumes as they are. The web browser and nginx.conf bind mounts stay, so those host files remain what the container serves.
+On the server, edit `/root/KnowledgeVine/docker-compose.yml` by hand. Do not replace that file with the repo copy. For api and web, replace the `image:` line, delete the `build:` block, and delete both web bind mounts (`browser` and `nginx.conf`). The pulled web image is then the copy of `/usr/share/nginx/html` and `/etc/nginx/conf.d/default.conf`. Leave service names `api`, `web`, and `db`, project name `knowledgevine`, host ports, environment variable names (including `Portal__TrustedProxyAddresses__0` and any `ContactForm__*` entries), networks, the API portal volume, and the database service as they are.
+
+Before the first pulled deploy, diff the live nginx config against this repository and stop if they differ. Update `deploy/production/web/nginx.conf` in the image-publish pull request first. The image copies that file, and after the web mounts are removed nothing on the server overrides it. From a checkout of this repo, with the live file available:
+
+```bash
+diff -u /root/KnowledgeVine/releases/20261105-220041/web/nginx.conf deploy/production/web/nginx.conf
+```
 
 `deploy/vm/docker-compose.yml` still builds locally for the testing VM. Production Compose has no `build` section.
 
