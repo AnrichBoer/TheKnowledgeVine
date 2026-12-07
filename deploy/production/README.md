@@ -25,9 +25,9 @@ CI pushes `linux/amd64` images only after a push to `master` when the Angular an
 | api | `ghcr.io/anrichboer/knowledgevine-api` |
 | web | `ghcr.io/anrichboer/knowledgevine-web` |
 
-The API image has no `appsettings` files. Connection strings, SMTP, and the public site URL come from `.local/production/api.env` and the Compose `environment` block at container start. The web image serves the Angular build and `deploy/production/web/nginx.conf`. The portal calls relative `/api` paths; nginx proxies those to `knowledge-api:8082`. Nothing in that build is an environment-specific API origin.
+The API image has no `appsettings` files. Connection strings, SMTP, and the public site URL come from `.local/production/api.env` and the Compose `environment` block at container start. The portal calls relative `/api` paths. School nginx on the host sends the site to web on **127.0.0.1:8083** and the API on **127.0.0.1:8082**. Nothing in the Angular build is an environment-specific API origin.
 
-The first registry deploy stops bind-mounting `releases/<id>/web/browser` and the older `releases/20261105-220041/web/nginx.conf` over the container. Those files were the on-server copies. Review `deploy/production/web/nginx.conf` before that switch; afterwards the image is the copy that runs. Ports, the API portal volume, env files, the database service, and the external network stay as they are.
+On the server, edit `/root/KnowledgeVine/docker-compose.yml` by hand. Replace only the api and web `image:` lines and delete their `build:` blocks. Do not replace that file with the repo copy. Leave service names `api`, `web`, and `db`, project name `knowledgevine`, host ports, environment variable names (including `Portal__TrustedProxyAddresses__0` and any `ContactForm__*` entries), networks, and volumes as they are. The web browser and nginx.conf bind mounts stay, so those host files remain what the container serves.
 
 `deploy/vm/docker-compose.yml` still builds locally for the testing VM. Production Compose has no `build` section.
 
@@ -41,7 +41,7 @@ docker login ghcr.io -u anrichboer
 
 Enter the token as the password. Docker writes it to the service account's `~/.docker/config.json`. Keep that file private. Do not put the token in `.env`, shell history shared with others, or the Compose project.
 
-Copy the updated `deploy/production/docker-compose.yml` to `/root/KnowledgeVine/docker-compose.yml` once. That file is the only application definition the server needs. Also copy `deploy/production/scripts/database.py` and `deploy/production/scripts/maintenance.py` beside each other when you next take a backup: the backup helper accepts `KV_TAG` as a 40-character commit SHA, and still accepts a historical `KNOWLEDGEVINE_RELEASE`. Leave the database volume, `.local/production/` env files, portal mount, ports, and external network as they are.
+Hand-edit the live Compose file as described above. Do not copy this repo's `docker-compose.yml` over it. Add `KV_TAG` to the existing root `.env` and leave every other line, including `KNOWLEDGEVINE_RELEASE` if it is still there. The on-server backup helper keeps working while that historical selector remains. The copy of `maintenance.py` in this repo also accepts `KV_TAG` as a 40-character commit SHA. Leave the database volume, `.local/production/` env files, portal mount, ports, and external network as they are.
 
 `scripts/cutover.py` is retired and exits immediately. Do not stage `releases/<id>/` or run `docker compose build` on the server.
 
@@ -51,7 +51,11 @@ Run from `/root/KnowledgeVine` with Compose project `knowledgevine`. `<sha>` is 
 
 ```bash
 cd /root/KnowledgeVine
-printf 'KV_TAG=%s\n' '<sha>' > .env
+if grep -q '^KV_TAG=' .env; then
+  sed -i 's/^KV_TAG=.*/KV_TAG=<sha>/' .env
+else
+  printf 'KV_TAG=%s\n' '<sha>' >> .env
+fi
 chmod 600 .env
 docker compose pull api web
 ```
@@ -74,7 +78,7 @@ Rollback is the previous image SHA. Do not reverse an applied migration to undo 
 
 ```bash
 cd /root/KnowledgeVine
-printf 'KV_TAG=%s\n' '<previous-sha>' > .env
+sed -i 's/^KV_TAG=.*/KV_TAG=<previous-sha>/' .env
 chmod 600 .env
 docker compose pull api web
 docker compose up -d --no-build api web
