@@ -41,6 +41,7 @@ def configure():
     private_file(PRIVATE / 'postgres.env', 'POSTGRES_DB=postgres\nPOSTGRES_USER=postgres\nPOSTGRES_PASSWORD=' + config['postgres_password'] + '\n')
     connection = ('Host=db;Port=5432;Database=' + DATABASE + ';Username=' + APP
                   + ';Password=' + config['app_password'] + ';Application Name=KnowledgeVinePortal;GSS Encryption Mode=Disable')
+    # Initial provisioning only; image deploys do not copy a publish tree onto the server.
     # SMTP is copied privately from this project's existing live configuration only.
     school = json.loads((ROOT / 'api/publish/appsettings.json').read_text(encoding='utf-8-sig'))['EmailSettings']
     values = {'ConnectionStrings__KnowledgeVine': connection}

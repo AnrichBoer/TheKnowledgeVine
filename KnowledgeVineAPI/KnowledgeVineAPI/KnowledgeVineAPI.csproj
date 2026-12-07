@@ -28,4 +28,10 @@
     <EmbeddedResource Include="Legal/*.md" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Update="appsettings.json" CopyToPublishDirectory="Never" />
+    <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
+    <Content Update="appsettings.example.json" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
 </Project>

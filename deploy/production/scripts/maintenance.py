@@ -43,9 +43,13 @@ def backup():
         environment = db.ROOT / '.env'
         if not environment.exists():
             environment = db.PRIVATE / 'release.env'
-        release = next(line.split('=', 1)[1] for line in environment.read_text().splitlines()
-                       if line.startswith('KNOWLEDGEVINE_RELEASE='))
-        if not re.fullmatch(r'\d{8}-\d{6}', release):
+        lines = environment.read_text().splitlines()
+        kv_tag = next((line.split('=', 1)[1].strip() for line in lines if line.startswith('KV_TAG=')), '')
+        legacy = next((line.split('=', 1)[1].strip() for line in lines if line.startswith('KNOWLEDGEVINE_RELEASE=')), '')
+        if kv_tag:
+            if not re.fullmatch(r'[0-9a-f]{40}', kv_tag):
+                raise RuntimeError('Unexpected KnowledgeVine image tag.')
+        elif not re.fullmatch(r'\d{8}-\d{6}', legacy):
             raise RuntimeError('Unexpected KnowledgeVine release identifier.')
         # Frontend-only releases can pin web separately from the API release selector.
         archive.add(db.ROOT / 'docker-compose.yml', arcname='deployment/docker-compose.yml')
