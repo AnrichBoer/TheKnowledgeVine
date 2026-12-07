@@ -447,6 +447,24 @@ namespace KnowledgeVineAPI.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.ParentNoteShareEnabled", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("EnabledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("enabled_at");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("parent_note_share_enabled", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_parent_note_share_enabled_singleton", "id = 1");
+                        });
+                });
+
             modelBuilder.Entity("KnowledgeVineAPI.Models.Portal.ParentNoteShareMail", b =>
                 {
                     b.Property<Guid>("DailyUpdateId")
