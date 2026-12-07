@@ -1,5 +1,7 @@
 # KnowledgeVine production operations
 
+New images are built in GitHub Actions and pulled on the server. The 23 November release below is the last on-server build. Follow [Deploy images from GitHub Container Registry](#deploy-images-from-github-container-registry). Do not copy application source onto the server or build images there.
+
 **Current API and frontend — 23 November 2026:** release **`20261123-145322`** deploys private student report cards together with **Angular 22.3.0**. Only school API/web were recreated; the dedicated DB, all four GOTR containers, private configuration/keys and shared services are preserved. Quiet window **17:02:11.996–17:03:13.993 SAST**, approximately 62 seconds. See [deployment, verified recovery, hashes and boundaries](../../docs/production-report-cards-angular22-20261123.md).
 
 Schema is now **14 migrations, 28 public tables, 32 functions and 20 triggers**. Only `20261123105511_StudentReportCards` was added. Original application rows/schema definitions, passwords/roles/links, notes/drafts/reviews, consent/permissions/messages/reminders and other evidence match before reopening and at final verification. Runtime remains .NET/ASP.NET **10.0.14**, nginx **1.31.6**. Notifications remain **Preview, real sending disabled**; ordinary account email settings are unchanged. No real email/push or live test record was created.
@@ -14,6 +16,82 @@ Run server commands from **`/root/KnowledgeVine`** with Compose project **`knowl
 
 Never run global Compose down/cleanup/prune operations, restart Docker or host PostgreSQL, query host/client databases, or alter GOTR containers, images, networks, files or volumes. The only reviewed outside-project write is the school nginx virtual host. Validate nginx and use a graceful reload, checking GOTR afterwards. Do not change shared/global or GOTR nginx configuration.
 
+## Deploy images from GitHub Container Registry
+
+CI pushes `linux/amd64` images only after a push to `master` when the Angular and .NET jobs pass. Each image is tagged with the full commit SHA and the moving tag `master`. Deploy the SHA. The `master` tag only names whatever CI pushed last.
+
+| Service | Image |
+| --- | --- |
+| api | `ghcr.io/anrichboer/knowledgevine-api` |
+| web | `ghcr.io/anrichboer/knowledgevine-web` |
+
+The web image starts from `nginx:1.31.10-alpine` at digest `sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae`. It copies the built browser files to `/usr/share/nginx/html` and `deploy/production/web/nginx.conf` to `/etc/nginx/conf.d/default.conf`. It does not use a previous web image as its base.
+
+The API image has no `appsettings` files. Connection strings, SMTP, and the public site URL come from `.local/production/api.env` and the Compose `environment` block at container start. The portal calls relative `/api` paths. School nginx on the host sends the site to web on **127.0.0.1:8083** and the API on **127.0.0.1:8082**. Nothing in the Angular build is an environment-specific API origin.
+
+On the server, edit `/root/KnowledgeVine/docker-compose.yml` by hand. Do not replace that file with the repo copy. For api and web, replace the `image:` line, delete the `build:` block, and delete both web bind mounts (`browser` and `nginx.conf`). The pulled web image is then the copy of `/usr/share/nginx/html` and `/etc/nginx/conf.d/default.conf`. Leave service names `api`, `web`, and `db`, project name `knowledgevine`, host ports, environment variable names (including `Portal__TrustedProxyAddresses__0` and any `ContactForm__*` entries), networks, the API portal volume, and the database service as they are.
+
+Before the first pulled deploy, diff the live nginx config against this repository and stop if they differ. Update `deploy/production/web/nginx.conf` in the image-publish pull request first. The image copies that file, and after the web mounts are removed nothing on the server overrides it. From a checkout of this repo, with the live file available:
+
+```bash
+diff -u /root/KnowledgeVine/releases/20261105-220041/web/nginx.conf deploy/production/web/nginx.conf
+```
+
+`deploy/vm/docker-compose.yml` still builds locally for the testing VM. Production Compose has no `build` section.
+
+### One-time server setup
+
+On Erebor, as the account that runs Compose, log in to GHCR with a GitHub token that has **read:packages** on `anrichboer/knowledgevine-api` and `anrichboer/knowledgevine-web`. Classic PATs need `read:packages`. Fine-grained tokens need package read on those packages. The token is not stored in the repository.
+
+```bash
+docker login ghcr.io -u anrichboer
+```
+
+Enter the token as the password. Docker writes it to the service account's `~/.docker/config.json`. Keep that file private. Do not put the token in `.env`, shell history shared with others, or the Compose project.
+
+Hand-edit the live Compose file as described above. Do not copy this repo's `docker-compose.yml` over it. Add `KV_TAG` to the existing root `.env` and leave every other line, including `KNOWLEDGEVINE_RELEASE` if it is still there. The on-server backup helper keeps working while that historical selector remains. The copy of `maintenance.py` in this repo also accepts `KV_TAG` as a 40-character commit SHA. Leave the database volume, `.local/production/` env files, portal mount, ports, and external network as they are.
+
+`scripts/cutover.py` is retired and exits immediately. Do not stage `releases/<id>/` or run `docker compose build` on the server.
+
+### Each deploy
+
+Run from `/root/KnowledgeVine` with Compose project `knowledgevine`. `<sha>` is the full 40-character commit SHA that CI pushed.
+
+```bash
+cd /root/KnowledgeVine
+if grep -q '^KV_TAG=' .env; then
+  sed -i 's/^KV_TAG=.*/KV_TAG=<sha>/' .env
+else
+  printf 'KV_TAG=%s\n' '<sha>' >> .env
+fi
+chmod 600 .env
+docker compose pull api web
+```
+
+When this commit includes a database migration, back up first, then apply `deploy/migrations/idempotent.sql` as `knowledgevine_migrator`. The script is idempotent; do not replay it as a substitute for reviewing the migration. Copy that SQL file to the server for the apply (it is not baked into the image). From the directory that contains the scripts:
+
+```bash
+python3 -B maintenance.py backup
+docker exec -i knowledge-db psql -X -v ON_ERROR_STOP=1 -U knowledgevine_migrator -d knowledgevine_live < /root/KnowledgeVine/idempotent.sql
+```
+
+Skip both commands when there is no migration. Then recreate only the application containers. Do not build, and do not recreate `db`.
+
+```bash
+cd /root/KnowledgeVine
+docker compose up -d --no-build api web
+```
+
+Rollback is the previous image SHA. Do not reverse an applied migration to undo an application deploy. Set `KV_TAG` to the previous SHA, pull, and recreate api and web the same way:
+
+```bash
+cd /root/KnowledgeVine
+sed -i 's/^KV_TAG=.*/KV_TAG=<previous-sha>/' .env
+chmod 600 .env
+docker compose pull api web
+docker compose up -d --no-build api web
+```
+
 ## Layout and release preparation
 
 - Active compose: `/root/KnowledgeVine/docker-compose.yml`; root `.env` retains the original `20261015-114126` selector. Explicit API/web image/build/browser selectors use `20261123-145322`; the nginx configuration bind remains `20261105-220041/web/nginx.conf`. Retain the old nginx/TLS include releases and prior compatibility assets.
@@ -24,7 +102,7 @@ Never run global Compose down/cleanup/prune operations, restart Docker or host P
 - Initial admin was created with `docker compose ... run --rm --no-deps -T api --bootstrap-admin`, supplying the password through protected stdin. The image already has its dotnet entrypoint. Do not put passwords in arguments/logs or bootstrap on every startup. Existing admin/password changes must be preserved.
 - Production API uses framework-dependent .NET/ASP.NET Core **10.0.14**, patched during the authorized October maintenance and retained from the actual previous immutable production image. The 23 November release adds managed PDF validation/application code, preserving the existing dependencies/native photo/runtime configuration. Existing nginx **1.31.6** is unchanged. No mutable image pull/runtime/host upgrade occurred. See the latest production record for exact image/artifact IDs. Never use a vulnerable runtime for recovery.
 
-For another release, first get the user's deployment authorization, refresh the inventory/backup, build/test locally, sanitize published appsettings, stage and verify complete artifacts, and review the actual school proxy diff. The first-release cutover helper is baseline-specific and should not be reused blindly. Never overwrite active browser assets piecemeal. Keep rollback images/assets and DB/key material.
+The release-directory layout below is the historical server state, from before registry deploys. Further releases use the registry flow above: authorize the deploy, back up, pull the SHA, apply a reviewed migration only when there is one, and recreate api and web with `--no-build`. Do not copy application source to the production server, sanitize a published appsettings tree into an image, or build images there. `scripts/cutover.py` refuses to run. Keep prior image SHAs for rollback, and keep DB/key material. Never overwrite live data with an older database.
 
 ## Routine inspection
 
@@ -79,7 +157,7 @@ For this first release, the prior app assets were never overwritten. Recovery fi
 4. Recreate **only `api` and `web`** with `docker compose -p knowledgevine up -d --no-deps --no-build api web`. Do not use `down`, `--remove-orphans` or volume removal. Leave the separate new PostgreSQL container/volume and keys intact.
 5. Restore `previous/school-nginx.conf` to the school vhost only; validate `nginx -t`, then `systemctl reload nginx`. Check both school and GOTR HTTPS sites and compare GOTR container/service identities.
 
-The `cutover.py` helper applied this scoped rollback automatically on its initial mount-order comparison stop, before the successful release. A portal/schema rollback needs a separately reviewed recovery plan; do not restore over live student data casually.
+The `cutover.py` helper applied this scoped rollback automatically on its initial mount-order comparison stop, before the successful release. That script is retired and now exits without changing the server. A portal/schema rollback needs a separately reviewed recovery plan; do not restore over live student data casually.
 
 ## Release completion checks
 

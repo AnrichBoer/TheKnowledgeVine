@@ -16,8 +16,7 @@ services:
       retries: 30
     networks: [knowledge-network]
   api:
-    image: knowledgevine-api:${KNOWLEDGEVINE_RELEASE:?release required}
-    build: ./releases/${KNOWLEDGEVINE_RELEASE}/api
+    image: ghcr.io/anrichboer/knowledgevine-api:${KV_TAG:?set KV_TAG}
     container_name: knowledge-api
     restart: unless-stopped
     env_file:
@@ -41,17 +40,10 @@ services:
         condition: service_healthy
     networks: [knowledge-network]
   web:
-    image: knowledgevine-web:${KNOWLEDGEVINE_RELEASE:?release required}
-    build:
-      context: ./releases/${KNOWLEDGEVINE_RELEASE}/web
-      args:
-        WEB_BASE: knowledgevine-web:pre-${KNOWLEDGEVINE_RELEASE}
+    image: ghcr.io/anrichboer/knowledgevine-web:${KV_TAG:?set KV_TAG}
     container_name: knowledge-web
     restart: unless-stopped
     ports: ["127.0.0.1:8083:80"]
-    volumes:
-      - ./releases/${KNOWLEDGEVINE_RELEASE}/web/browser:/usr/share/nginx/html:ro
-      - ./releases/${KNOWLEDGEVINE_RELEASE}/web/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on: [api]
     networks: [knowledge-network]
 networks:
