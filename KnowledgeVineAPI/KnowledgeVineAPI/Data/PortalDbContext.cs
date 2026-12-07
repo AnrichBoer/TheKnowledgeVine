@@ -25,6 +25,7 @@ public sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
     public DbSet<DailyUpdateRevision> DailyUpdateRevisions => Set<DailyUpdateRevision>();
     public DbSet<ParentFeedSeen> ParentFeedSeen => Set<ParentFeedSeen>();
     public DbSet<ParentNoteShareMail> ParentNoteShareMails => Set<ParentNoteShareMail>();
+    public DbSet<ParentNoteShareEnabled> ParentNoteShareEnabled => Set<ParentNoteShareEnabled>();
     public DbSet<WeeklyReminder> WeeklyReminders => Set<WeeklyReminder>();
     public DbSet<ParentMessage> ParentMessages => Set<ParentMessage>();
     public DbSet<PortalAgreement> PortalAgreements => Set<PortalAgreement>();
@@ -177,6 +178,13 @@ public sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
             b.HasKey(x => x.DailyUpdateId);
             b.HasOne<DailyUpdate>().WithMany().HasForeignKey(x => x.DailyUpdateId).OnDelete(DeleteBehavior.Restrict);
             b.Property(x => x.SentAt).IsRequired();
+        });
+        builder.Entity<ParentNoteShareEnabled>(b =>
+        {
+            b.ToTable("parent_note_share_enabled", t => t.HasCheckConstraint("ck_parent_note_share_enabled_singleton", "id = 1"));
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.EnabledAt).IsRequired();
         });
         builder.Entity<DailyUpdateRevision>(b =>
         {

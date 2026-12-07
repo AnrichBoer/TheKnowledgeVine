@@ -141,6 +141,7 @@ REVOKE DELETE ON public.student_report_cards FROM {APP};
 REVOKE UPDATE,DELETE ON public.student_report_card_events FROM {APP};
 REVOKE DELETE ON public.daily_update_working_copies FROM {APP};
 REVOKE DELETE ON public.parent_notification_preferences,public.push_subscriptions,public.notification_outbox,public.notification_deliveries FROM {APP};
+REVOKE DELETE ON public.parent_feed_seen,public.parent_note_share_mail,public.parent_note_share_enabled FROM {APP};
 REVOKE ALL ON TABLE public."__EFMigrationsHistory" FROM {APP};
 GRANT SELECT ON TABLE public."__EFMigrationsHistory" TO {APP};
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {APP};

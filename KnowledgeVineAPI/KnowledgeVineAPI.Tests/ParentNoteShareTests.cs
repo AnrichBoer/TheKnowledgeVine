@@ -4,9 +4,11 @@ using KnowledgeVineAPI.Services.Mail;
 using KnowledgeVineAPI.Services.Portal;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace KnowledgeVineAPI.Tests;
@@ -92,6 +94,10 @@ public class ParentNoteShareTests
         {
             UserId = db.SecondParent.Id, EmailFallbackEnabled = true, EnabledAt = release, UpdatedAt = release, Version = 1
         });
+        db.Context.ParentNoteShareEnabled.Add(new()
+        {
+            Id = 1, EnabledAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+        });
         await db.Context.SaveChangesAsync();
 
         await mail.ReleaseNewlyVisibleAsync(CancellationToken.None);
@@ -118,6 +124,108 @@ public class ParentNoteShareTests
         Assert.Equal(note.Id, Assert.Single(await db.Context.ParentNoteShareMails.ToListAsync()).DailyUpdateId);
     }
 
+    [Fact]
+    public async Task SecondRunAndRestartSendNothingForAlreadyNotifiedNotes()
+    {
+        var root = new Microsoft.EntityFrameworkCore.Storage.InMemoryDatabaseRoot();
+        await using var db = await School.Create(root);
+        var enabled = new DateTime(2026, 12, 7, 0, 0, 0, DateTimeKind.Utc);
+        var release = new DateTime(2026, 12, 8, 14, 0, 0, DateTimeKind.Utc);
+        var clock = new Clock(new DateTimeOffset(release, TimeSpan.Zero));
+        db.Context.ParentNoteShareEnabled.Add(new() { Id = 1, EnabledAt = enabled });
+        var note = await db.Context.DailyUpdates.SingleAsync();
+        note.UpdateDate = new DateOnly(2026, 12, 8);
+        db.Context.DailyUpdateRevisions.Add(Released(db, note, release, 1));
+        await db.Context.SaveChangesAsync();
+
+        var transport = new FakeTransport();
+        var mail = Mail(db, transport, clock: clock);
+        await mail.ReleaseNewlyVisibleAsync(CancellationToken.None);
+        Assert.Equal(2, transport.Messages.Count);
+
+        await mail.ReleaseNewlyVisibleAsync(CancellationToken.None);
+        Assert.Equal(2, transport.Messages.Count);
+
+        await using var restartedDb = db.OpenFresh();
+        var restarted = Mail(restartedDb, transport, clock: clock);
+        await restarted.ReleaseNewlyVisibleAsync(CancellationToken.None);
+        Assert.Equal(2, transport.Messages.Count);
+        Assert.Equal(note.Id, Assert.Single(await restartedDb.ParentNoteShareMails.Select(row => row.DailyUpdateId).ToListAsync()));
+    }
+
+    [Fact]
+    public async Task BackfilledAndPreEnablementNotesSendNothing()
+    {
+        await using var db = await School.Create();
+        var enabled = new DateTime(2026, 12, 7, 0, 0, 0, DateTimeKind.Utc);
+        var clock = new Clock(new DateTimeOffset(2026, 12, 8, 16, 0, 0, TimeSpan.Zero));
+        db.Context.ParentNoteShareEnabled.Add(new() { Id = 1, EnabledAt = enabled });
+        var backfilled = await db.Context.DailyUpdates.SingleAsync();
+        var backfilledRelease = new DateTime(2026, 10, 15, 14, 0, 0, DateTimeKind.Utc);
+        db.Context.DailyUpdateRevisions.Add(Released(db, backfilled, backfilledRelease, 1));
+        db.Context.ParentNoteShareMails.Add(new() { DailyUpdateId = backfilled.Id, SentAt = enabled });
+
+        var missedByBackfill = new DailyUpdate
+        {
+            StudentId = db.Child.Id, UpdateDate = new DateOnly(2026, 10, 16), NoteText = Secret, Status = DailyUpdateStatuses.Shared,
+            CreatedByUserId = db.Teacher.Id, UpdatedByUserId = db.Teacher.Id, PublicationEpoch = 1,
+            CreatedAt = backfilledRelease, UpdatedAt = backfilledRelease, SharedAt = backfilledRelease, Version = 1
+        };
+        db.Context.DailyUpdates.Add(missedByBackfill);
+        await db.Context.SaveChangesAsync();
+        db.Context.DailyUpdateRevisions.Add(Released(db, missedByBackfill, backfilledRelease.AddDays(1), 1));
+        await db.Context.SaveChangesAsync();
+
+        var transport = new FakeTransport();
+        await Mail(db, transport, clock: clock).ReleaseNewlyVisibleAsync(CancellationToken.None);
+        Assert.Empty(transport.Messages);
+    }
+
+    [Fact]
+    public async Task UnreadableNotificationStateSendsNothing()
+    {
+        await using var db = await School.Create();
+        var release = new DateTime(2026, 12, 8, 14, 0, 0, DateTimeKind.Utc);
+        var clock = new Clock(new DateTimeOffset(release, TimeSpan.Zero));
+        db.Context.ParentNoteShareEnabled.Add(new()
+        {
+            Id = 1, EnabledAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+        });
+        var note = await db.Context.DailyUpdates.SingleAsync();
+        note.UpdateDate = new DateOnly(2026, 12, 8);
+        db.Context.DailyUpdateRevisions.Add(Released(db, note, release, 1));
+        await db.Context.SaveChangesAsync();
+
+        var transport = new FakeTransport();
+        var logger = new RecordingLogger();
+        var denied = Mail(db, transport, clock: clock, logger: logger, state: new ThrowingState());
+        await denied.ReleaseNewlyVisibleAsync(CancellationToken.None);
+        Assert.Empty(transport.Messages);
+        Assert.Contains(LogLevel.Error, logger.Levels);
+
+        logger.Levels.Clear();
+        db.Context.ParentNoteShareEnabled.RemoveRange(db.Context.ParentNoteShareEnabled);
+        await db.Context.SaveChangesAsync();
+        await Mail(db, transport, clock: clock, logger: logger).ReleaseNewlyVisibleAsync(CancellationToken.None);
+        Assert.Empty(transport.Messages);
+        Assert.Contains(LogLevel.Error, logger.Levels);
+    }
+
+    [Fact]
+    public void BackfillScriptKeepsExistingRowsAndGuardsMissingRoles()
+    {
+        var sql = PortalSql.ReadResource("parent_note_share_v1.sql");
+        Assert.Contains("ON CONFLICT (daily_update_id) DO NOTHING", sql, StringComparison.Ordinal);
+        Assert.Contains("ON CONFLICT (id) DO NOTHING", sql, StringComparison.Ordinal);
+        Assert.Contains("pg_roles", sql, StringComparison.Ordinal);
+        Assert.Contains("ALTER TABLE public.parent_feed_seen OWNER TO knowledgevine_migrator", sql, StringComparison.Ordinal);
+        Assert.Contains("ALTER TABLE public.parent_note_share_mail OWNER TO knowledgevine_migrator", sql, StringComparison.Ordinal);
+        Assert.Contains("ALTER TABLE public.parent_note_share_enabled OWNER TO knowledgevine_migrator", sql, StringComparison.Ordinal);
+        Assert.Contains("GRANT SELECT, INSERT, UPDATE ON TABLE", sql, StringComparison.Ordinal);
+        Assert.Contains("GRANT USAGE, SELECT ON SEQUENCE", sql, StringComparison.Ordinal);
+        Assert.Contains("knowledgevine_app", sql, StringComparison.Ordinal);
+    }
+
     private static DailyUpdateRevision Released(School db, DailyUpdate note, DateTime release, int version) => new()
     {
         Id = Guid.NewGuid(), DailyUpdateId = note.Id, SourceVersion = version, PublicationEpoch = note.PublicationEpoch,
@@ -126,8 +234,15 @@ public class ParentNoteShareTests
     };
 
     private static ParentNoteNotifications Mail(School db, FakeTransport transport,
-        Dictionary<string, string?>? settings = null, bool development = false, TimeProvider? clock = null)
+        Dictionary<string, string?>? settings = null, bool development = false, TimeProvider? clock = null,
+        ILogger<ParentNoteNotifications>? logger = null, IParentNoteShareState? state = null) =>
+        Mail(db.Context, transport, settings, development, clock, logger, state);
+
+    private static ParentNoteNotifications Mail(PortalDbContext db, FakeTransport transport,
+        Dictionary<string, string?>? settings = null, bool development = false, TimeProvider? clock = null,
+        ILogger<ParentNoteNotifications>? logger = null, IParentNoteShareState? state = null)
     {
+        var time = clock ?? TimeProvider.System;
         var values = new Dictionary<string, string?> { ["Portal:PublicUrl"] = "https://school.example.test" };
         if (settings is not null) foreach (var (key, value) in settings) values[key] = value;
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
@@ -135,9 +250,10 @@ public class ParentNoteShareTests
         if (!Uri.TryCreate(alerts["Portal:PublicUrl"], UriKind.Absolute, out _)) alerts["Portal:PublicUrl"] = "https://school.example.test";
         var alertConfiguration = new ConfigurationBuilder().AddInMemoryCollection(alerts).Build();
         var environment = new Environment(development ? "Development" : "Production");
-        return new(db.Context, transport, new PortalMailTemplates(configuration, environment), configuration, environment,
-            new PortalNotificationOptions(alertConfiguration, environment), clock ?? TimeProvider.System,
-            NullLogger<ParentNoteNotifications>.Instance);
+        return new(db, transport, new PortalMailTemplates(configuration, environment), configuration, environment,
+            new PortalNotificationOptions(alertConfiguration, environment), time,
+            logger ?? NullLogger<ParentNoteNotifications>.Instance,
+            state ?? new ParentNoteShareState(db, time));
     }
 
     private sealed class Clock(DateTimeOffset start) : TimeProvider
@@ -156,14 +272,24 @@ public class ParentNoteShareTests
         public PortalUser Pending { get; }
         public PortalUser OtherParent { get; }
         public Student Child { get; }
+        private readonly InMemoryDatabaseRoot root;
+        private readonly string databaseName;
         private School(PortalDbContext context, PortalUser teacher, PortalUser parent, PortalUser second, PortalUser inactive,
-            PortalUser pending, PortalUser other, Student child)
-            => (Context, Teacher, Parent, SecondParent, Inactive, Pending, OtherParent, Child)
-                = (context, teacher, parent, second, inactive, pending, other, child);
+            PortalUser pending, PortalUser other, Student child, InMemoryDatabaseRoot root, string databaseName)
+            => (Context, Teacher, Parent, SecondParent, Inactive, Pending, OtherParent, Child, this.root, this.databaseName)
+                = (context, teacher, parent, second, inactive, pending, other, child, root, databaseName);
 
-        public static async Task<School> Create()
+        public PortalDbContext OpenFresh() => new(Options(databaseName, root));
+
+        public static Task<School> Create(InMemoryDatabaseRoot? root = null)
         {
-            var db = new PortalDbContext(new DbContextOptionsBuilder<PortalDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+            root ??= new InMemoryDatabaseRoot();
+            return Create(root, Guid.NewGuid().ToString());
+        }
+
+        private static async Task<School> Create(InMemoryDatabaseRoot root, string name)
+        {
+            var db = new PortalDbContext(Options(name, root));
             await db.Database.EnsureCreatedAsync();
             var teacher = Person("Teacher");
             var parent = Person("Parent");
@@ -188,8 +314,11 @@ public class ParentNoteShareTests
                 CreatedAt = DateTime.UtcNow, Version = 1
             });
             await db.SaveChangesAsync();
-            return new(db, teacher, parent, second, inactive, pending, other, child);
+            return new(db, teacher, parent, second, inactive, pending, other, child, root, name);
         }
+
+        private static DbContextOptions<PortalDbContext> Options(string name, InMemoryDatabaseRoot root) =>
+            new DbContextOptionsBuilder<PortalDbContext>().UseInMemoryDatabase(name, root).Options;
 
         public ValueTask DisposeAsync() => Context.DisposeAsync();
 
@@ -215,6 +344,21 @@ public class ParentNoteShareTests
         public string ApplicationName { get; set; } = "KnowledgeVineTests";
         public string ContentRootPath { get; set; } = Path.GetTempPath();
         public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
+
+    private sealed class ThrowingState : IParentNoteShareState
+    {
+        public Task<IReadOnlyList<PendingParentNote>> ReadPendingAsync(CancellationToken ct) =>
+            throw new InvalidOperationException("permission denied for table parent_note_share_mail");
+    }
+
+    private sealed class RecordingLogger : ILogger<ParentNoteNotifications>
+    {
+        public List<LogLevel> Levels { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Levels.Add(logLevel);
     }
 
     private sealed class FakeTransport : IEmailTransport

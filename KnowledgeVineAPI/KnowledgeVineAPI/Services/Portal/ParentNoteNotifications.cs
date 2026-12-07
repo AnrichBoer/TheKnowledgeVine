@@ -4,10 +4,18 @@ using KnowledgeVineAPI.Data;
 using KnowledgeVineAPI.Models.Portal;
 using KnowledgeVineAPI.Services.Mail;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace KnowledgeVineAPI.Services.Portal;
 
 public sealed record ParentNoteShare(Guid StudentId, string ChildFirstName, DateOnly UpdateDate);
+
+public sealed record PendingParentNote(Guid Id, Guid StudentId, string ChildFirstName, DateOnly UpdateDate);
+
+public interface IParentNoteShareState
+{
+    Task<IReadOnlyList<PendingParentNote>> ReadPendingAsync(CancellationToken ct);
+}
 
 public static class ParentNoteShareRules
 {
@@ -16,6 +24,36 @@ public static class ParentNoteShareRules
     public static bool CoveredByUpdateAlert(PortalNotificationOptions options, DateTime now) =>
         options.Enabled && (options.Preview || options.Send) && options.Generate && options.Worker
         && options.ActivatedAt is DateTime activated && activated <= now;
+}
+
+public sealed class ParentNoteShareState(PortalDbContext db, TimeProvider clock) : IParentNoteShareState
+{
+    public async Task<IReadOnlyList<PendingParentNote>> ReadPendingAsync(CancellationToken ct)
+    {
+        var enabledAt = await db.ParentNoteShareEnabled.AsNoTracking()
+            .Where(row => row.Id == 1)
+            .Select(row => (DateTime?)row.EnabledAt)
+            .SingleOrDefaultAsync(ct);
+        if (enabledAt is null)
+            throw new InvalidOperationException("Parent note mail has no enabled-at watermark.");
+
+        var now = clock.GetUtcNow();
+        var year = TimeZoneInfo.ConvertTime(now, PortalSchoolTime.Zone).Year;
+        var start = new DateOnly(year, 1, 1);
+        var end = new DateOnly(year + 1, 1, 1);
+        var instant = now.UtcDateTime;
+        var enabled = DateTime.SpecifyKind(enabledAt.Value, DateTimeKind.Utc);
+        return await (
+            from note in db.DailyUpdates.AsNoTracking()
+            join student in db.Students.AsNoTracking() on note.StudentId equals student.Id
+            where student.IsActive && note.UpdateDate >= start && note.UpdateDate < end
+                && !db.ParentNoteShareMails.Any(m => m.DailyUpdateId == note.Id)
+                && db.DailyUpdateRevisions.Any(r => r.DailyUpdateId == note.Id && r.PublicationEpoch == note.PublicationEpoch
+                    && (r.Decision == "approved" || r.Decision == "legacy") && r.ReleaseAt != null
+                    && r.ReleaseAt <= instant && r.ReleaseAt > enabled)
+            select new PendingParentNote(note.Id, student.Id, student.FirstName, note.UpdateDate)
+        ).ToListAsync(ct);
+    }
 }
 
 public sealed class ParentNoteShareWorker(IServiceScopeFactory scopes, ILogger<ParentNoteShareWorker> logger) : BackgroundService
@@ -42,7 +80,7 @@ public sealed class ParentNoteShareWorker(IServiceScopeFactory scopes, ILogger<P
 public sealed class ParentNoteNotifications(
     PortalDbContext db, IEmailTransport transport, PortalMailTemplates templates,
     IConfiguration configuration, IHostEnvironment environment, PortalNotificationOptions alerts,
-    TimeProvider clock, ILogger<ParentNoteNotifications> logger)
+    TimeProvider clock, ILogger<ParentNoteNotifications> logger, IParentNoteShareState state)
 {
     public async Task ReleaseNewlyVisibleAsync(CancellationToken ct)
     {
@@ -58,7 +96,23 @@ public sealed class ParentNoteNotifications(
             logger.LogWarning("Parent note mail skipped because development SMTP has no allowed recipients.");
             return;
         }
-        foreach (var note in await NewlyVisibleAsync(ct))
+
+        IReadOnlyList<PendingParentNote> pending;
+        try
+        {
+            pending = await state.ReadPendingAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception error)
+        {
+            logger.LogError("Parent note mail skipped because notification state could not be read ({ErrorType})", error.GetType().Name);
+            return;
+        }
+
+        foreach (var note in pending)
         {
             if (!await ClaimAsync(note.Id, ct)) continue;
             await DeliverAsync(previouslyShared: false, shared: true,
@@ -112,24 +166,6 @@ public sealed class ParentNoteNotifications(
         }
     }
 
-    private async Task<List<VisibleNote>> NewlyVisibleAsync(CancellationToken ct)
-    {
-        var now = clock.GetUtcNow();
-        var year = TimeZoneInfo.ConvertTime(now, PortalSchoolTime.Zone).Year;
-        var start = new DateOnly(year, 1, 1);
-        var end = new DateOnly(year + 1, 1, 1);
-        var instant = now.UtcDateTime;
-        return await (
-            from note in db.DailyUpdates.AsNoTracking()
-            join student in db.Students.AsNoTracking() on note.StudentId equals student.Id
-            where student.IsActive && note.UpdateDate >= start && note.UpdateDate < end
-                && !db.ParentNoteShareMails.Any(m => m.DailyUpdateId == note.Id)
-                && db.DailyUpdateRevisions.Any(r => r.DailyUpdateId == note.Id && r.PublicationEpoch == note.PublicationEpoch
-                    && (r.Decision == "approved" || r.Decision == "legacy") && r.ReleaseAt != null && r.ReleaseAt <= instant)
-            select new VisibleNote(note.Id, student.Id, student.FirstName, note.UpdateDate)
-        ).ToListAsync(ct);
-    }
-
     private async Task<bool> ClaimAsync(Guid noteId, CancellationToken ct)
     {
         db.ParentNoteShareMails.Add(new() { DailyUpdateId = noteId, SentAt = clock.GetUtcNow().UtcDateTime });
@@ -138,9 +174,11 @@ public sealed class ParentNoteNotifications(
             await db.SaveChangesAsync(ct);
             return true;
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException error)
         {
             db.ChangeTracker.Clear();
+            if (error.InnerException is not PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+                logger.LogError("Parent note mail skipped because the sent record could not be saved ({ErrorType})", error.GetType().Name);
             return false;
         }
     }
@@ -171,6 +209,4 @@ public sealed class ParentNoteNotifications(
 
     private static string OneLine(string value) => value.Replace("\r", " ", StringComparison.Ordinal)
         .Replace("\n", " ", StringComparison.Ordinal).Trim();
-
-    private sealed record VisibleNote(Guid Id, Guid StudentId, string ChildFirstName, DateOnly UpdateDate);
 }
