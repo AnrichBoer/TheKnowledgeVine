@@ -40,6 +40,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Docker base images pinned by digest
+        run: python3 scripts/check_image_pins.py
+
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
