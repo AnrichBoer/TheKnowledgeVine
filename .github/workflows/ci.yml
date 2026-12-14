@@ -24,6 +24,10 @@ jobs:
         working-directory: knowledevinefront
         run: npm ci
 
+      - name: npm overrides still needed
+        working-directory: knowledevinefront
+        run: node scripts/check-npm-overrides.cjs
+
       - name: Build
         working-directory: knowledevinefront
         run: npm run build
