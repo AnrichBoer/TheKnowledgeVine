@@ -59,6 +59,9 @@ jobs:
       - name: Test
         run: dotnet test KnowledgeVineAPI/KnowledgeVineAPI.sln --no-build --configuration Release
 
+      - name: .NET versions in lockstep
+        run: python3 scripts/check_dotnet_versions.py
+
   publish:
     name: Publish images
     needs: [frontend, api]
