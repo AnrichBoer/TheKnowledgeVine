@@ -1,7 +1,7 @@
 name: knowledgevine
 services:
   db:
-    image: postgres:18.6
+    image: postgres:18.7
     container_name: knowledge-db
     restart: unless-stopped
     env_file:
